@@ -3,7 +3,7 @@
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
 PowerShell-style look: dark blue background, white text, typed commands in yellow.
 
-![ot](https://i.imgur.com/llZVyGm.png)
+![ot](https://imgur.com/bcoOgBm.png)
 
 ## Features
 
