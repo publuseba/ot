@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+import os
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+from gi.repository import Gdk, GLib, Gtk, Pango, Vte
+
+APP_NAME = "ot"
+FONT = "Monospace 11"
+BG = "#012456"
+FG = "#ffffff"
+PALETTE = [
+    "#0c0c0c", "#e74856", "#16c60c", "#ffd700",
+    "#6a9eff", "#b4009e", "#61d6d6", "#e5e5e5",
+    "#767676", "#ff6b78", "#3fe03a", "#ffff00",
+    "#8ab4ff", "#d63ac4", "#8ae8e8", "#ffffff",
+]
+
+EGG = ("Sometimes I dream of saving the world. Saving everyone from the invisible hand, "
+       "one that brands us with an employee badge.")
+
+RC = r'''_ot_nf=0
+neofetch() { _ot_nf=1; command neofetch "$@"; }
+[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+unset -f neofetch
+
+sudo() {
+  if [ "$1" = apt ] || [ "$1" = apt-get ]; then
+    local a=("${@:2}") x
+    local args=()
+    for x in "${a[@]}"; do [ "$x" = "-y" ] || args+=("$x"); done
+    if [ "${#args[@]}" -eq 2 ] && [ "${args[0]}" = install ] && [ "${args[1]}" = opsec ]; then
+      printf '%s\n' "$OT_EGG"
+      return 0
+    fi
+  fi
+  command sudo "$@"
+}
+
+unalias ls dir vdir grep fgrep egrep 2>/dev/null
+PS1='\[\e[97m\]PS $PWD> \[\e[93m\]'
+PS0=$'\e[97m'
+
+if [ "${OT_NEOFETCH:-1}" != 0 ] && [ "$_ot_nf" = 0 ] && command -v neofetch >/dev/null 2>&1; then
+  neofetch
+fi
+unset _ot_nf
+'''
+
+CSS = f"""
+window, notebook, notebook > header, notebook > header > tabs > tab {{
+    background-color: {BG}; color: {FG}; border: none; box-shadow: none;
+}}
+notebook > header > tabs > tab:checked {{ background-color: #02307a; }}
+"""
+
+
+def write_rc():
+    d = os.path.join(os.path.expanduser("~"), ".cache", "ot")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, "otrc")
+    with open(path, "w") as f:
+        f.write(RC)
+    return path
+
+
+def rgba(hex_color):
+    c = Gdk.RGBA()
+    c.parse(hex_color)
+    return c
+
+
+def key_names(ev):
+    names = {Gdk.keyval_name(ev.keyval) or ""}
+    try:
+        keymap = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
+        found, keyval, _group, _level, _consumed = keymap.translate_keyboard_state(
+            ev.hardware_keycode, Gdk.ModifierType(0), 0)
+        if found:
+            names.add(Gdk.keyval_name(keyval) or "")
+    except Exception:
+        pass
+    return {n.lower() for n in names if n}
+
+
+class OtWindow(Gtk.Window):
+    def __init__(self, run_neofetch):
+        super().__init__(title=APP_NAME)
+        self.set_default_size(900, 540)
+        self.set_icon_name("ot")
+        self.font_scale = 1.0
+        self.neofetch = run_neofetch
+        self.rcfile = write_rc()
+
+        self.notebook = Gtk.Notebook()
+        self.notebook.set_show_border(False)
+        self.notebook.set_show_tabs(False)
+        self.notebook.set_scrollable(True)
+        self.add(self.notebook)
+
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.notebook.connect("switch-page", self.on_switch_page)
+        self.connect("key-press-event", self.on_key)
+        self.connect("destroy", Gtk.main_quit)
+        self.new_tab()
+        self.show_all()
+
+    def new_tab(self):
+        term = Vte.Terminal()
+        term.set_font(Pango.FontDescription(FONT))
+        term.set_colors(rgba(FG), rgba(BG), [rgba(c) for c in PALETTE])
+        term.set_color_cursor(rgba(FG))
+        term.set_color_cursor_foreground(rgba(BG))
+        term.set_cursor_blink_mode(Vte.CursorBlinkMode.ON)
+        term.set_scrollback_lines(10000)
+        term.set_audible_bell(False)
+        term.set_mouse_autohide(True)
+        term.set_font_scale(self.font_scale)
+
+        argv = ["/bin/bash", "--rcfile", self.rcfile, "-i"]
+        env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor",
+                   OT_NEOFETCH="1" if self.neofetch else "0", OT_EGG=EGG)
+        envv = [f"{k}={v}" for k, v in env.items()]
+        term.spawn_async(
+            Vte.PtyFlags.DEFAULT, os.path.expanduser("~"), argv, envv,
+            GLib.SpawnFlags.DEFAULT, None, None, -1, None, None,
+        )
+
+        term.connect("child-exited", self.on_child_exited)
+        term.connect("window-title-changed", self.on_title)
+
+        idx = self.notebook.append_page(term, Gtk.Label(label=APP_NAME))
+        self.notebook.set_tab_reorderable(term, True)
+        term.show()
+        self.notebook.set_show_tabs(self.notebook.get_n_pages() > 1)
+        self.notebook.set_current_page(idx)
+        term.grab_focus()
+
+    def current_term(self):
+        return self.notebook.get_nth_page(self.notebook.get_current_page())
+
+    def close_tab(self, term):
+        if self.notebook.page_num(term) < 0:
+            return
+        try:
+            term.disconnect_by_func(self.on_child_exited)
+        except TypeError:
+            pass
+        self.notebook.remove_page(self.notebook.page_num(term))
+        term.destroy()
+        left = self.notebook.get_n_pages()
+        if left == 0:
+            Gtk.main_quit()
+            return
+        self.notebook.set_show_tabs(left > 1)
+        current = self.current_term()
+        if current is not None:
+            current.grab_focus()
+
+    def on_child_exited(self, term, _status):
+        self.close_tab(term)
+
+    def on_title(self, term, *_):
+        title = term.get_window_title() or APP_NAME
+        self.notebook.set_tab_label_text(term, title[:24])
+        if term is self.current_term():
+            self.set_title(title)
+
+    def on_switch_page(self, _nb, page, _num):
+        self.set_title(page.get_window_title() or APP_NAME)
+
+    def on_key(self, _w, ev):
+        mods = ev.state & Gtk.accelerator_get_default_mod_mask()
+        ctrl = bool(mods & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(mods & Gdk.ModifierType.SHIFT_MASK)
+        alt = bool(mods & Gdk.ModifierType.MOD1_MASK)
+        if not ctrl or alt:
+            return False
+        names = key_names(ev)
+        term = self.current_term()
+
+        if shift:
+            if "c" in names:
+                term.copy_clipboard_format(Vte.Format.TEXT)
+                return True
+            if "v" in names:
+                term.paste_clipboard()
+                return True
+            if "t" in names:
+                self.new_tab()
+                return True
+            if "w" in names:
+                self.close_tab(term)
+                return True
+
+        if names & {"plus", "equal", "kp_add"}:
+            self.set_scale(self.font_scale + 0.1)
+            return True
+        if names & {"minus", "underscore", "kp_subtract"}:
+            self.set_scale(self.font_scale - 0.1)
+            return True
+        if names & {"0", "kp_0", "kp_insert", "parenright"}:
+            self.set_scale(1.0)
+            return True
+        if "page_down" in names:
+            self.notebook.next_page()
+            return True
+        if "page_up" in names:
+            self.notebook.prev_page()
+            return True
+        return False
+
+    def set_scale(self, value):
+        self.font_scale = round(max(0.5, min(3.0, value)), 2)
+        for i in range(self.notebook.get_n_pages()):
+            self.notebook.get_nth_page(i).set_font_scale(self.font_scale)
+
+
+def main():
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print("ot - ORIZON OS terminal\n"
+              "  ot                run app\n"
+              "  ot --no-neofetch  run without neofetch\n\n"
+              "Ctrl+Shift+C/V copy/paste, Ctrl+Shift+T open a new tab,\n"
+              "Ctrl+Shift+W close tab, Ctrl +/-/0 change font size")
+        return
+    GLib.set_prgname(APP_NAME)
+    GLib.set_application_name(APP_NAME)
+    Gtk.Window.set_default_icon_name("ot")
+    OtWindow("--no-neofetch" not in sys.argv)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

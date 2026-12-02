@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ot
+GenericName=Terminal
+Comment=Minimalist terminal
+Exec=ot
+Icon=ot
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;console;bash;shell;
+StartupWMClass=ot

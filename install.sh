@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -e
+cd "$(dirname "$0")"
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo: sudo ./install.sh"; exit 1; }
+
+apt-get update
+apt-get install -y python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 neofetch
+
+install -Dm755 ot        /usr/local/bin/ot
+install -Dm644 ot.desktop /usr/share/applications/ot.desktop
+install -Dm644 ot.png    /usr/share/icons/hicolor/96x96/apps/ot.png
+install -Dm644 ot.png    /usr/share/pixmaps/ot.png
+
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+update-desktop-database 2>/dev/null || true
+echo "Ready. Now start with 'ot'."
