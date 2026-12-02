@@ -1,7 +1,7 @@
 # ot (Orizon OS Terminal)
 
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
-PowerShell-style look: dark blue background, white text, typed commands in yellow.
+PowerShell-style look: your own background, white text, typed commands in yellow.
 
 ![ot](https://imgur.com/bcoOgBm.png)
 
