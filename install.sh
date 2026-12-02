@@ -10,7 +10,18 @@ install -Dm755 ot        /usr/local/bin/ot
 install -Dm644 ot.desktop /usr/share/applications/ot.desktop
 install -Dm644 ot.png    /usr/share/icons/hicolor/96x96/apps/ot.png
 install -Dm644 ot.png    /usr/share/pixmaps/ot.png
+install -Dm755 ot-here.desktop /usr/share/kio/servicemenus/ot-here.desktop
 
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database 2>/dev/null || true
+
+TARGET_USER="${SUDO_USER:-}"
+if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != root ]; then
+  KW="$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)"
+  if [ -n "$KW" ]; then
+    sudo -u "$TARGET_USER" -H "$KW" --file kdeglobals --group General --key TerminalApplication ot || true
+    sudo -u "$TARGET_USER" -H "$KW" --file kdeglobals --group General --key TerminalService ot.desktop || true
+  fi
+fi
+kbuildsycoca6 2>/dev/null || kbuildsycoca5 2>/dev/null || true
 echo "Ready. Now start with 'ot'."

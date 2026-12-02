@@ -53,10 +53,11 @@ TARGETS=(
   /usr/share/applications/ot.desktop
   /usr/share/icons/hicolor/96x96/apps/ot.png
   /usr/share/pixmaps/ot.png
+  /usr/share/kio/servicemenus/ot-here.desktop
 )
 HOMES=("$HOME")
 [ -n "$SUDO_USER" ] && HOMES+=("$(getent passwd "$SUDO_USER" | cut -d: -f6)")
-for h in "${HOMES[@]}"; do [ -n "$h" ] && TARGETS+=("$h/.cache/ot"); done
+for h in "${HOMES[@]}"; do [ -n "$h" ] && TARGETS+=("$h/.cache/ot" "$h/.config/ot"); done
 
 mapfile -t TARGETS < <(printf '%s\n' "${TARGETS[@]}" | awk '!s[$0]++')
 
@@ -82,6 +83,9 @@ if [ "$WHATIF" = 0 ]; then
   ps "Update-IconCache" "-Path /usr/share/icons/hicolor"
   gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 && ok "True" || say "Skipped"
   update-desktop-database >/dev/null 2>&1
+  for h in "${HOMES[@]}"; do
+    [ -f "$h/.config/kdeglobals" ] && sed -i '/^TerminalApplication=ot$/d; /^TerminalService=ot\.desktop$/d' "$h/.config/kdeglobals"
+  done
 fi
 
 if [ "$PURGE" = 1 ]; then
