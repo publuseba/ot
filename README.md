@@ -1,2 +1,59 @@
-# ot
-A terminal for Orizon OS
+# ot (Orizon OS Terminal)
+
+A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
+PowerShell-style look: dark blue background, white text, typed commands in yellow.
+
+![ot](https://i.imgur.com/llZVyGm.png)
+
+## Features
+
+- Plain bash inside, with `neofetch` on startup (in every window and tab)
+- Tabs (the tab bar is visible only when there is more than one)
+- `PS /path>`-style prompt
+
+## Installation
+
+```bash
+git clone https://github.com/publuseba/ot.git
+cd ot
+sudo bash install.sh
+```
+
+The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`),
+copies `ot` to `/usr/local/bin`, and puts the launcher and icon into the system directories.
+After installation, run it with the `ot` command or from the application menu.
+
+## Usage
+
+```bash
+ot                  # with neofetch
+ot --no-neofetch    # without neofetch
+```
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+Shift+C / V | copy / paste |
+| Ctrl+Shift+T | new tab |
+| Ctrl+Shift+W | close tab |
+| Ctrl+PgUp / PgDn | switch tab |
+| Ctrl + / − / 0 | font size |
+
+## Uninstallation
+
+```bash
+sudo bash uninstall.sh            # remove ot
+sudo bash uninstall.sh -Purge     # + remove neofetch, python3-gi, gir1.2-vte-2.91
+bash uninstall.sh -WhatIf         # show what would be removed, without touching anything
+```
+
+The scripts do not modify your `~/.bashrc`.
+
+## Requirements
+
+Debian 12 (or derivatives, e.g. Orizon OS), Python 3, GTK 3, VTE 2.91.
+
+## License
+
+MIT (see license file)
