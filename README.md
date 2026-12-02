@@ -8,7 +8,7 @@ PowerShell-style look: dark blue background, white text, typed commands in yello
 ## Features
 
 - Plain bash inside, with `neofetch` on startup (in every window and tab)
-- Tabs (the tab bar is visible only when there is more than one)
+- Tabs placed right in the window title bar (like ChromeOS Terminal): `+` after the last tab, `⋮` settings button and window buttons on the right
 - `PS /path>`-style prompt
 
 ## Installation
@@ -35,9 +35,11 @@ ot --no-neofetch    # without neofetch
 | Keys | Action |
 |---|---|
 | Ctrl+Shift+C / V | copy / paste |
-| Ctrl+Shift+T | new tab |
+| Ctrl+Shift+T | new tab (also the `+` after the last tab) |
+| Ctrl+, | settings (also the `⋮` button) |
 | Ctrl+Shift+W | close tab |
-| Ctrl+PgUp / PgDn | switch tab |
+| Ctrl+PgUp / PgDn, Ctrl+Tab / Ctrl+Shift+Tab | previous / next tab |
+| Alt+1…8 / Alt+9 | go to tab N / last tab |
 | Ctrl + / − / 0 | font size |
 
 ## Uninstallation
