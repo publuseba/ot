@@ -12,11 +12,9 @@ install -Dm644 ot.png    /usr/share/icons/hicolor/96x96/apps/ot.png
 install -Dm644 ot.png    /usr/share/pixmaps/ot.png
 rm -f /usr/share/kio/servicemenus/ot-here.desktop
 
-# ot-update command: runs update.sh (updates ot from github.com/publuseba/ot)
 install -Dm755 update.sh /usr/local/share/ot/update.sh
 install -Dm755 ot-update /usr/local/bin/ot-update
 
-# games: "tetris" (vitetris) and "snake" (nsnake) commands in the terminal
 link_game() {
   local name="$1" c; shift
   for c in "$@"; do
