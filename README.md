@@ -6,8 +6,7 @@ A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
 
 ## Features
 
-- Plain bash inside, with `neofetch` on startup (in every window and tab)
-- Tabs placed right in the window title bar (like ChromeOS Terminal): `+` after the last tab, `⋮` settings button and window buttons on the right
+It just works, ok? It is just a minimalistic terminal
 
 ## Installation
 
@@ -17,16 +16,28 @@ cd ot
 sudo bash install.sh
 ```
 
-The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`),
+The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`, `vitetris`, `nsnake`),
 copies `ot` to `/usr/local/bin`, and puts the launcher and icon into the system directories.
 After installation, run it with the `ot` command or from the application menu (it appears there as `terminal`).
 ot becomes the default terminal (KDE/Dolphin and `x-terminal-emulator`); uninstalling switches the default back to konsole.
+
+## Updating
+
+```bash
+ot-update           # update ot to the latest version from GitHub
+ot-update --check   # only show installed and latest versions
+ot-update --force   # reinstall even if the version is the same
+```
+
+`ot-update` runs `update.sh`, which downloads the latest `publuseba/ot` and runs its `install.sh` (asks for sudo if needed).
 
 ## Usage
 
 ```bash
 ot                  # with neofetch
 ot --no-neofetch    # without neofetch
+tetris              # Tetris (vitetris)
+snake               # Snake (nsnake)
 ```
 
 ## Keyboard shortcuts
@@ -40,12 +51,13 @@ ot --no-neofetch    # without neofetch
 | Ctrl+PgUp / PgDn, Ctrl+Tab / Ctrl+Shift+Tab | previous / next tab |
 | Alt+1…8 / Alt+9 | go to tab N / last tab |
 | Ctrl + / − / 0 | font size |
+| F11 | fullscreen on / off |
 
 ## Uninstallation
 
 ```bash
 sudo bash uninstall.sh            # remove ot
-sudo bash uninstall.sh -Purge     # + remove neofetch, python3-gi, gir1.2-vte-2.91
+sudo bash uninstall.sh -Purge     # + remove neofetch, vitetris, nsnake, python3-gi, gir1.2-vte-2.91
 bash uninstall.sh -WhatIf         # show what would be removed, without touching anything
 ```
 

@@ -8,7 +8,7 @@ for a in "$@"; do
     -NoColor|--no-color) COLOR=0 ;;
     -h|-\?|--help|-Help)
       printf '%s\n' "sudo bash uninstall.sh              delete ot" \
-        "sudo bash uninstall.sh -Purge       + delete neofetch, python3-gi, gir1.2-vte-2.91" \
+        "sudo bash uninstall.sh -Purge       + delete neofetch, vitetris, nsnake, python3-gi, gir1.2-vte-2.91" \
         "bash uninstall.sh -WhatIf           show, what the script does, but deletes nothing" \
         "bash uninstall.sh -NoColor          no color"
       exit 0 ;;
@@ -50,11 +50,16 @@ fi
 
 TARGETS=(
   /usr/local/bin/ot
+  /usr/local/bin/ot-update
+  /usr/local/share/ot
   /usr/share/applications/ot.desktop
   /usr/share/icons/hicolor/96x96/apps/ot.png
   /usr/share/pixmaps/ot.png
   /usr/share/kio/servicemenus/ot-here.desktop
 )
+for g in tetris snake; do
+  [ -L "/usr/local/bin/$g" ] && TARGETS+=("/usr/local/bin/$g")
+done
 HOMES=("$HOME")
 [ -n "$SUDO_USER" ] && HOMES+=("$(getent passwd "$SUDO_USER" | cut -d: -f6)")
 for h in "${HOMES[@]}"; do [ -n "$h" ] && TARGETS+=("$h/.cache/ot" "$h/.config/ot"); done
@@ -102,11 +107,11 @@ if [ "$WHATIF" = 0 ]; then
 fi
 
 if [ "$PURGE" = 1 ]; then
-  ps "Uninstall-Package" "-Name neofetch, python3-gi, gir1.2-vte-2.91"
+  ps "Uninstall-Package" "-Name neofetch, vitetris, nsnake, python3-gi, gir1.2-vte-2.91"
   if [ "$WHATIF" = 1 ]; then
-    say "What if: apt-get remove neofetch python3-gi gir1.2-vte-2.91"
+    say "What if: apt-get remove neofetch vitetris nsnake python3-gi gir1.2-vte-2.91"
   else
-    apt-get remove -y neofetch python3-gi gir1.2-vte-2.91 && ok "True" || err "False"
+    apt-get remove -y neofetch vitetris nsnake python3-gi gir1.2-vte-2.91 && ok "True" || err "False"
   fi
 fi
 

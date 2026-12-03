@@ -12,7 +12,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, GLib, Gtk, Pango, Vte
 
 APP_NAME = "terminal"
-VERSION = "1.3"
+VERSION = "1.3.1"
 SITE = "https://freesof.ru/ot"
 SITE_LABEL = "freesof.ru/ot"
 FONT = "Monospace 11"
@@ -81,20 +81,24 @@ headerbar.ot-bar {{
     background-image: none; background-color: {bar}; color: {FG};
     border: none; box-shadow: none; min-height: 40px; padding: 0 4px;
 }}
-headerbar.ot-bar button.titlebutton {{
+button.ot-win {{
     background-image: none; background-color: transparent; color: {FG};
     border: none; border-image: none; box-shadow: none; text-shadow: none;
     min-width: 28px; min-height: 28px; padding: 0; margin: 6px 2px;
     border-radius: 14px;
 }}
-headerbar.ot-bar button.titlebutton:hover,
-headerbar.ot-bar button.titlebutton:active {{
+button.ot-win label {{ color: {FG}; font-size: 14px; }}
+button.ot-win:hover, button.ot-win:active {{
     background-image: none; background-color: rgba(255, 255, 255, 0.18);
     border: none; box-shadow: none;
 }}
-headerbar.ot-bar button.titlebutton.close:hover {{
+button.ot-win.ot-wclose:hover, button.ot-win.ot-wclose:active {{
     background-image: none; background-color: rgba(231, 72, 86, 0.85);
 }}
+button.ot-win:backdrop, button.ot-win:backdrop label,
+button.ot-win:hover label, button.ot-win:active label,
+button.ot-btn:backdrop, button.ot-btn:backdrop label,
+button.ot-btn label {{ color: {FG}; opacity: 1; }}
 popover, popover.background {{ border-radius: 14px; }}
 popover.background button {{ border-radius: 10px; }}
 popover.background button.ot-swatch {{ border-radius: 16px; }}
@@ -248,6 +252,8 @@ class OtWindow(Gtk.Window):
         self.cwds = {}
         self.order = []
         self.current = None
+        self.is_fullscreen = False
+        self.is_maximized = False
 
         self.css = Gtk.CssProvider()
         self.css.load_from_data(build_css(self.bg).encode())
@@ -262,6 +268,7 @@ class OtWindow(Gtk.Window):
         self.build_settings_popover()
 
         self.connect("key-press-event", self.on_key)
+        self.connect("window-state-event", self.on_window_state)
         self.connect("destroy", Gtk.main_quit)
         self.new_tab(self.start_dir)
         self.show_all()
@@ -275,11 +282,44 @@ class OtWindow(Gtk.Window):
         btn.get_style_context().add_class("ot-btn")
         return btn
 
+    def win_button(self, text, tooltip, extra_class=None):
+        btn = Gtk.Button(label=text)
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_focus_on_click(False)
+        btn.set_tooltip_text(tooltip)
+        ctx = btn.get_style_context()
+        ctx.add_class("ot-win")
+        if extra_class:
+            ctx.add_class(extra_class)
+        return btn
+
+    def toggle_maximize(self):
+        if self.is_maximized:
+            self.unmaximize()
+        else:
+            self.maximize()
+
+    def toggle_fullscreen(self):
+        if self.is_fullscreen:
+            self.unfullscreen()
+        else:
+            self.fullscreen()
+
+    def on_window_state(self, _w, ev):
+        state = ev.new_window_state
+        self.is_maximized = bool(state & Gdk.WindowState.MAXIMIZED)
+        fullscreen = bool(state & Gdk.WindowState.FULLSCREEN)
+        if fullscreen != self.is_fullscreen:
+            self.is_fullscreen = fullscreen
+            self.titlebar.set_visible(not fullscreen)
+        self.max_btn.set_label("\u2750" if self.is_maximized else "\u25a1")
+        self.max_btn.set_tooltip_text("Restore" if self.is_maximized else "Maximize")
+        return False
+
     def build_titlebar(self):
         bar = Gtk.HeaderBar()
         bar.get_style_context().add_class("ot-bar")
-        bar.set_show_close_button(True)
-        bar.set_decoration_layout(":minimize,maximize,close")
+        bar.set_show_close_button(False)
         bar.set_custom_title(Gtk.Box())
 
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
@@ -290,6 +330,16 @@ class OtWindow(Gtk.Window):
         left.pack_start(self.add_btn, False, False, 0)
         bar.pack_start(left)
 
+        self.close_win_btn = self.win_button("\u2715", "Close", "ot-wclose")
+        self.close_win_btn.connect("clicked", lambda _b: self.close())
+        self.max_btn = self.win_button("\u25a1", "Maximize")
+        self.max_btn.connect("clicked", lambda _b: self.toggle_maximize())
+        self.min_btn = self.win_button("\u2014", "Minimize")
+        self.min_btn.connect("clicked", lambda _b: self.iconify())
+        bar.pack_end(self.close_win_btn)
+        bar.pack_end(self.max_btn)
+        bar.pack_end(self.min_btn)
+
         self.menu_btn = self.header_button("\u22ee", "Settings (Ctrl+,)")
         self.menu_btn.connect("clicked", lambda _b: self.show_settings())
         bar.pack_end(self.menu_btn)
@@ -298,6 +348,8 @@ class OtWindow(Gtk.Window):
         self.titlebar = bar
 
     def show_settings(self):
+        if self.is_fullscreen:
+            return
         if self.popover.get_visible():
             self.popover.popdown()
         else:
@@ -577,9 +629,12 @@ class OtWindow(Gtk.Window):
         shift = bool(mods & Gdk.ModifierType.SHIFT_MASK)
         alt = bool(mods & Gdk.ModifierType.MOD1_MASK)
         term = self.current
+        names = key_names(ev)
+        if "f11" in names and not (ctrl or shift or alt):
+            self.toggle_fullscreen()
+            return True
         if term is None:
             return False
-        names = key_names(ev)
 
         if alt and not ctrl and not shift:
             for n in range(1, 10):
@@ -648,7 +703,9 @@ def main():
               "three-dots button (top right) or Ctrl+,: settings (background color, project site "
               + SITE + ", version),\n"
               "Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PgUp/PgDn / Alt+1..9 switch tabs,\n"
-              "Ctrl+Shift+C/V copy/paste, Ctrl +/-/0 change font size")
+              "Ctrl+Shift+C/V copy/paste, Ctrl +/-/0 change font size,\n"
+              "F11 fullscreen on/off\n"
+              "tetris / snake: games (vitetris / nsnake)")
         return
     GLib.set_prgname(APP_NAME)
     GLib.set_application_name(APP_NAME)
