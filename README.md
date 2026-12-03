@@ -1,15 +1,13 @@
 # ot (Orizon OS Terminal)
 
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
-PowerShell-style look: dark blue background, white text, typed commands in yellow.
 
-![ot](https://i.imgur.com/Vy5ieOu.png)
+![ot](https://i.imgur.com/JtlUkoM.png)
 
 ## Features
 
 - Plain bash inside, with `neofetch` on startup (in every window and tab)
 - Tabs placed right in the window title bar (like ChromeOS Terminal): `+` after the last tab, `⋮` settings button and window buttons on the right
-- `PS /path>`-style prompt
 
 ## Installation
 
@@ -21,7 +19,8 @@ sudo bash install.sh
 
 The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`),
 copies `ot` to `/usr/local/bin`, and puts the launcher and icon into the system directories.
-After installation, run it with the `ot` command or from the application menu.
+After installation, run it with the `ot` command or from the application menu (it appears there as `terminal`).
+ot becomes the default terminal (KDE/Dolphin and `x-terminal-emulator`); uninstalling switches the default back to konsole.
 
 ## Usage
 
@@ -58,4 +57,4 @@ Debian 12 (or derivatives, e.g. Orizon OS), Python 3, GTK 3, VTE 2.91.
 
 ## License
 
-MIT (see license file)
+GNU GPL-3.0 (see LICENSE file)

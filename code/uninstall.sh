@@ -83,9 +83,22 @@ if [ "$WHATIF" = 0 ]; then
   ps "Update-IconCache" "-Path /usr/share/icons/hicolor"
   gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 && ok "True" || say "Skipped"
   update-desktop-database >/dev/null 2>&1
-  for h in "${HOMES[@]}"; do
-    [ -f "$h/.config/kdeglobals" ] && sed -i '/^TerminalApplication=ot$/d; /^TerminalService=ot\.desktop$/d' "$h/.config/kdeglobals"
+  ps "Set-DefaultTerminal" "-Name konsole"
+  update-alternatives --remove x-terminal-emulator /usr/local/bin/ot >/dev/null 2>&1
+  [ -x /usr/bin/konsole ] && update-alternatives --set x-terminal-emulator /usr/bin/konsole >/dev/null 2>&1
+  RESTORE_USERS=()
+  [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && RESTORE_USERS+=("$SUDO_USER")
+  for u in "${RESTORE_USERS[@]}"; do
+    KW="$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)"
+    if [ -n "$KW" ]; then
+      sudo -u "$u" -H "$KW" --file kdeglobals --group General --key TerminalApplication konsole
+      sudo -u "$u" -H "$KW" --file kdeglobals --group General --key TerminalService org.kde.konsole.desktop
+    else
+      h="$(getent passwd "$u" | cut -d: -f6)"
+      [ -f "$h/.config/kdeglobals" ] && sed -i 's/^TerminalApplication=ot$/TerminalApplication=konsole/; s/^TerminalService=ot\.desktop$/TerminalService=org.kde.konsole.desktop/' "$h/.config/kdeglobals"
+    fi
   done
+  ok "True"
 fi
 
 if [ "$PURGE" = 1 ]; then

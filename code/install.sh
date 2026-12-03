@@ -10,7 +10,10 @@ install -Dm755 ot        /usr/local/bin/ot
 install -Dm644 ot.desktop /usr/share/applications/ot.desktop
 install -Dm644 ot.png    /usr/share/icons/hicolor/96x96/apps/ot.png
 install -Dm644 ot.png    /usr/share/pixmaps/ot.png
-install -Dm755 ot-here.desktop /usr/share/kio/servicemenus/ot-here.desktop
+rm -f /usr/share/kio/servicemenus/ot-here.desktop
+
+update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/local/bin/ot 100 2>/dev/null || true
+update-alternatives --set x-terminal-emulator /usr/local/bin/ot 2>/dev/null || true
 
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database 2>/dev/null || true

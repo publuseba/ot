@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-import getpass
 import json
 import os
-import socket
 import subprocess
 import sys
 from urllib.parse import unquote, urlparse
@@ -13,23 +11,10 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, GLib, Gtk, Pango, Vte
 
-APP_NAME = "ot"
-
-
-def host_label():
-    try:
-        user = getpass.getuser()
-    except Exception:
-        user = os.environ.get("USER", "user")
-    try:
-        host = socket.gethostname().split(".")[0]
-    except Exception:
-        host = "localhost"
-    return f"{user}@{host}"
-
-
-TAB_TITLE = host_label()
+APP_NAME = "terminal"
+VERSION = "1.3"
 SITE = "https://freesof.ru/ot"
+SITE_LABEL = "freesof.ru/ot"
 FONT = "Monospace 11"
 DEFAULT_BG = "#012456"
 FG = "#ffffff"
@@ -248,7 +233,7 @@ def key_names(ev):
 
 class OtWindow(Gtk.Window):
     def __init__(self, run_neofetch, start_dir=None):
-        super().__init__(title=TAB_TITLE)
+        super().__init__(title=APP_NAME)
         self.set_default_size(900, 540)
         self.set_icon_name("ot")
         self.font_scale = 1.0
@@ -259,6 +244,8 @@ class OtWindow(Gtk.Window):
         self.bg = self.config["bg"]
         self.tab_labels = {}
         self.tab_boxes = {}
+        self.pids = {}
+        self.cwds = {}
         self.order = []
         self.current = None
 
@@ -278,8 +265,8 @@ class OtWindow(Gtk.Window):
         self.connect("destroy", Gtk.main_quit)
         self.new_tab(self.start_dir)
         self.show_all()
+        GLib.timeout_add(500, self.refresh_titles)
 
-    # ---- tabs live in the window title bar (client-side header bar) ----
     def header_button(self, text, tooltip):
         btn = Gtk.Button(label=text)
         btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -293,7 +280,6 @@ class OtWindow(Gtk.Window):
         bar.get_style_context().add_class("ot-bar")
         bar.set_show_close_button(True)
         bar.set_decoration_layout(":minimize,maximize,close")
-        # empty custom title: the bar shows tabs instead of the window title
         bar.set_custom_title(Gtk.Box())
 
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
@@ -364,9 +350,27 @@ class OtWindow(Gtk.Window):
 
         root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
-        site = Gtk.Button(label="Project website: freesof.ru/ot")
-        site.connect("clicked", self.open_site)
-        root.pack_start(site, False, False, 0)
+        link = Gtk.EventBox()
+        link.set_visible_window(False)
+        link.set_halign(Gtk.Align.START)
+        link_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        link_text = Gtk.Label()
+        link_text.set_markup(
+            '<span foreground="#3584e4" underline="single">%s</span>' % SITE_LABEL)
+        link_arrow = Gtk.Label()
+        link_arrow.set_markup('<span foreground="#3584e4">\u2197</span>')
+        link_row.pack_start(link_text, False, False, 0)
+        link_row.pack_start(link_arrow, False, False, 0)
+        link.add(link_row)
+        link.set_tooltip_text(SITE)
+        link.connect("realize", self.set_pointer_cursor)
+        link.connect("button-press-event", self.on_site_click)
+        root.pack_start(link, False, False, 0)
+
+        version = Gtk.Label(label="ot v%s" % VERSION)
+        version.set_xalign(0)
+        version.set_opacity(0.6)
+        root.pack_start(version, False, False, 0)
 
         pop.add(root)
         root.show_all()
@@ -374,7 +378,18 @@ class OtWindow(Gtk.Window):
     def on_custom_color(self, btn):
         self.apply_bg(rgba_to_hex(btn.get_rgba()))
 
-    def open_site(self, _btn):
+    def set_pointer_cursor(self, widget):
+        win = widget.get_window()
+        if win is not None:
+            win.set_cursor(Gdk.Cursor.new_from_name(Gdk.Display.get_default(), "pointer"))
+
+    def on_site_click(self, _w, event):
+        if event.button == 1:
+            self.open_site()
+            return True
+        return False
+
+    def open_site(self):
         self.popover.popdown()
         opened = False
         try:
@@ -403,14 +418,13 @@ class OtWindow(Gtk.Window):
             self.config["bg"] = hex_color
             save_config(self.config)
 
-    # ---- tab widgets ----
     def make_tab(self, term):
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         box.get_style_context().add_class("ot-tab")
 
-        label = Gtk.Label(label=TAB_TITLE)
-        label.set_ellipsize(Pango.EllipsizeMode.END)
-        label.set_max_width_chars(28)
+        label = Gtk.Label(label=self.title_for(term))
+        label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        label.set_max_width_chars(32)
         label.set_xalign(0)
         ev = Gtk.EventBox()
         ev.set_visible_window(False)
@@ -453,7 +467,7 @@ class OtWindow(Gtk.Window):
                 ctx.add_class("active")
             else:
                 ctx.remove_class("active")
-        self.set_title(TAB_TITLE)
+        self.set_title(self.title_for(term))
         term.grab_focus()
 
     def new_tab(self, cwd=None):
@@ -471,13 +485,13 @@ class OtWindow(Gtk.Window):
         env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor",
                    OT_NEOFETCH="1" if self.neofetch else "0", OT_EGG=EGG)
         envv = [f"{k}={v}" for k, v in env.items()]
+        self.cwds[term] = cwd
         term.spawn_async(
             Vte.PtyFlags.DEFAULT, cwd, argv, envv,
-            GLib.SpawnFlags.DEFAULT, None, None, -1, None, None,
+            GLib.SpawnFlags.DEFAULT, None, None, -1, None, self.on_spawned,
         )
 
         term.connect("child-exited", self.on_child_exited)
-        term.connect("window-title-changed", self.on_title)
 
         self.order.append(term)
         self.stack.add(term)
@@ -496,6 +510,8 @@ class OtWindow(Gtk.Window):
         self.order.remove(term)
         box = self.tab_boxes.pop(term, None)
         self.tab_labels.pop(term, None)
+        self.pids.pop(term, None)
+        self.cwds.pop(term, None)
         if box is not None:
             self.tabs_box.remove(box)
             box.destroy()
@@ -510,9 +526,41 @@ class OtWindow(Gtk.Window):
     def on_child_exited(self, term, _status):
         self.close_tab(term)
 
-    def on_title(self, term, *_):
-        if term is self.current:
-            self.set_title(TAB_TITLE)
+    def on_spawned(self, term, pid, _error, *_args):
+        if pid and pid > 0:
+            self.pids[term] = pid
+
+    def cwd_of(self, term):
+        pid = self.pids.get(term)
+        if pid:
+            try:
+                self.cwds[term] = os.readlink("/proc/%d/cwd" % pid)
+                return self.cwds[term]
+            except OSError:
+                pass
+        try:
+            uri = term.get_current_directory_uri()
+        except Exception:
+            uri = None
+        if uri:
+            self.cwds[term] = unquote(urlparse(uri).path)
+        return self.cwds.get(term) or self.start_dir
+
+    def title_for(self, term):
+        path = self.cwd_of(term)
+        if not path.endswith("/"):
+            path += "/"
+        return "%s: %s" % (APP_NAME, path)
+
+    def refresh_titles(self):
+        for term in list(self.order):
+            label = self.tab_labels.get(term)
+            text = self.title_for(term)
+            if label is not None and label.get_text() != text:
+                label.set_text(text)
+            if term is self.current and self.get_title() != text:
+                self.set_title(text)
+        return True
 
     def switch_tab(self, step):
         if self.current in self.order:
@@ -534,7 +582,6 @@ class OtWindow(Gtk.Window):
         names = key_names(ev)
 
         if alt and not ctrl and not shift:
-            # Alt+1..8 - go to tab N, Alt+9 - last tab
             for n in range(1, 10):
                 if str(n) in names or ("kp_%d" % n) in names:
                     self.goto_tab(-1 if n == 9 else n - 1)
@@ -592,14 +639,14 @@ class OtWindow(Gtk.Window):
 
 def main():
     if "-h" in sys.argv or "--help" in sys.argv:
-        print("ot - ORIZON OS terminal\n"
+        print("terminal (ot v" + VERSION + ") - ORIZON OS terminal\n"
               "  ot                run app\n"
               "  ot [DIR]          open the first tab in DIR (also -w DIR / --working-directory DIR)\n"
               "  ot --no-neofetch  run without neofetch\n\n"
               "Tabs live in the window title bar; button + or Ctrl+Shift+T open a new tab,\n"
               "x on a tab, middle click or Ctrl+Shift+W close it,\n"
               "three-dots button (top right) or Ctrl+,: settings (background color, project site "
-              + SITE + "),\n"
+              + SITE + ", version),\n"
               "Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PgUp/PgDn / Alt+1..9 switch tabs,\n"
               "Ctrl+Shift+C/V copy/paste, Ctrl +/-/0 change font size")
         return
