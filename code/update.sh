@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Updates ot to the latest version from GitHub (github.com/publuseba/ot).
-# Usage: ot-update [--force] [--check]
 set -e
 
 REPO="publuseba/ot"
@@ -65,6 +63,5 @@ main() {
   echo "ot updated to ${new:-the latest version}. Restart open terminals to apply."
 }
 
-# main runs fully before the script ends, so it is safe if install.sh replaces this file
 main
 exit $?
