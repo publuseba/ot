@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo: sudo ./install.sh"; exit 1; }
 
 apt-get update
-apt-get install -y python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 neofetch vitetris nsnake
+apt-get install -y python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 neofetch vitetris nsnake fonts-noto-color-emoji
 
 install -Dm755 ot        /usr/local/bin/ot
 install -Dm644 ot.desktop /usr/share/applications/ot.desktop
@@ -40,7 +40,11 @@ if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != root ]; then
   if [ -n "$KW" ]; then
     sudo -u "$TARGET_USER" -H "$KW" --file kdeglobals --group General --key TerminalApplication ot || true
     sudo -u "$TARGET_USER" -H "$KW" --file kdeglobals --group General --key TerminalService ot.desktop || true
+    # Ctrl+Alt+T opens ot: take the shortcut away from konsole and give it to ot
+    sudo -u "$TARGET_USER" -H "$KW" --file kglobalshortcutsrc --group services --group ot.desktop --key _launch "Ctrl+Alt+T,Ctrl+Alt+T,terminal" || true
+    sudo -u "$TARGET_USER" -H "$KW" --file kglobalshortcutsrc --group services --group org.kde.konsole.desktop --key _launch "none,Ctrl+Alt+T,Konsole" || true
   fi
 fi
 kbuildsycoca6 2>/dev/null || kbuildsycoca5 2>/dev/null || true
+echo "Ctrl+Alt+T opens ot (KDE: takes effect after you log out and in again)."
 echo "Ready. Now start with 'ot'. Update later with 'ot-update'. Games: 'tetris' and 'snake'."

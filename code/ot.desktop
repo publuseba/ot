@@ -9,3 +9,4 @@ Terminal=false
 Categories=System;TerminalEmulator;
 Keywords=terminal;console;bash;shell;
 StartupWMClass=terminal
+X-KDE-Shortcuts=Ctrl+Alt+T

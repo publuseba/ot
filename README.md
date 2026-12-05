@@ -2,11 +2,12 @@
 
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
 
-![ot](https://i.imgur.com/JtlUkoM.png)
+![ot](https://i.imgur.com/tUhXPqH.png)
 
 ## Features
 
 It just works, ok? It is just a minimalistic terminal
+
 
 ## Installation
 
@@ -16,7 +17,7 @@ cd ot
 sudo bash install.sh
 ```
 
-The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`, `vitetris`, `nsnake`),
+The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`, `vitetris`, `nsnake`, `fonts-noto-color-emoji` for language flags),
 copies `ot` to `/usr/local/bin`, and puts the launcher and icon into the system directories.
 After installation, run it with the `ot` command or from the application menu (it appears there as `terminal`).
 ot becomes the default terminal (KDE/Dolphin and `x-terminal-emulator`); uninstalling switches the default back to konsole.

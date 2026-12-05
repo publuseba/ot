@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import getpass
 import json
 import os
+import socket
 import subprocess
 import sys
 from urllib.parse import unquote, urlparse
@@ -12,7 +14,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, GLib, Gtk, Pango, Vte
 
 APP_NAME = "terminal"
-VERSION = "1.3.1"
+VERSION = "1.4"
 SITE = "https://freesof.ru/ot"
 SITE_LABEL = "freesof.ru/ot"
 FONT = "Monospace 11"
@@ -25,15 +27,106 @@ PALETTE = [
     "#8ab4ff", "#d63ac4", "#8ae8e8", "#ffffff",
 ]
 PRESETS = [
-    ("#012456", "Blue (default)"),
-    ("#000000", "Black"),
-    ("#1e1e1e", "Graphite"),
-    ("#263238", "Blue gray"),
-    ("#0b3d2e", "Dark green"),
-    ("#2d1b4e", "Dark purple"),
-    ("#4a1420", "Burgundy"),
-    ("#3b2a1a", "Brown"),
+    ("#012456", "p_blue"),
+    ("#000000", "p_black"),
+    ("#1e1e1e", "p_graphite"),
+    ("#263238", "p_bluegray"),
+    ("#0b3d2e", "p_green"),
+    ("#2d1b4e", "p_purple"),
+    ("#4a1420", "p_burgundy"),
+    ("#3b2a1a", "p_brown"),
 ]
+
+KEYS = ("p_blue", "p_black", "p_graphite", "p_bluegray", "p_green", "p_purple", "p_burgundy", "p_brown",
+        "bg_color", "custom_color", "reset_color", "new_tab", "close", "maximize", "restore", "minimize",
+        "settings", "close_tab", "middle_click", "tab_title", "tt_path", "tt_userhost", "language", "lang_auto")
+
+# code: (native name, translations in KEYS order)
+LANGS = {
+    "en": ("English", ("Blue (default)", "Black", "Graphite", "Blue gray", "Dark green", "Dark purple", "Burgundy", "Brown",
+        "Background color", "Custom color:", "Reset color", "New tab", "Close", "Maximize", "Restore", "Minimize",
+        "Settings", "Close tab", "middle click", "Tab title", "Folder path", "user@host", "Language", "System default")),
+    "ru": ("Русский", ("Синий (по умолчанию)", "Чёрный", "Графит", "Серо-синий", "Тёмно-зелёный", "Тёмно-фиолетовый", "Бордовый", "Коричневый",
+        "Цвет фона", "Свой цвет:", "Сбросить цвет", "Новая вкладка", "Закрыть", "Развернуть", "Восстановить", "Свернуть",
+        "Настройки", "Закрыть вкладку", "средняя кнопка мыши", "Название вкладки", "Путь к папке", "имя_пользователя@имя_пк", "Язык", "Как в системе")),
+    "uk": ("Українська", ("Синій (типовий)", "Чорний", "Графіт", "Сіро-синій", "Темно-зелений", "Темно-фіолетовий", "Бордовий", "Коричневий",
+        "Колір тла", "Власний колір:", "Скинути колір", "Нова вкладка", "Закрити", "Розгорнути", "Відновити", "Згорнути",
+        "Параметри", "Закрити вкладку", "середня кнопка миші", "Назва вкладки", "Шлях до теки", "користувач@вузол", "Мова", "Як у системі")),
+    "de": ("Deutsch", ("Blau (Standard)", "Schwarz", "Graphit", "Blaugrau", "Dunkelgrün", "Dunkelviolett", "Bordeauxrot", "Braun",
+        "Hintergrundfarbe", "Eigene Farbe:", "Farbe zurücksetzen", "Neuer Reiter", "Schließen", "Maximieren", "Wiederherstellen", "Minimieren",
+        "Einstellungen", "Reiter schließen", "Mittelklick", "Reitertitel", "Ordnerpfad", "Benutzer@Rechner", "Sprache", "Systemvorgabe")),
+    "fr": ("Français", ("Bleu (par défaut)", "Noir", "Graphite", "Gris bleu", "Vert foncé", "Violet foncé", "Bordeaux", "Marron",
+        "Couleur d’arrière-plan", "Couleur personnalisée :", "Réinitialiser la couleur", "Nouvel onglet", "Fermer", "Agrandir", "Restaurer", "Réduire",
+        "Paramètres", "Fermer l’onglet", "clic central", "Titre de l’onglet", "Chemin du dossier", "utilisateur@machine", "Langue", "Par défaut du système")),
+    "es": ("Español", ("Azul (predeterminado)", "Negro", "Grafito", "Gris azulado", "Verde oscuro", "Morado oscuro", "Granate", "Marrón",
+        "Color de fondo", "Color personalizado:", "Restablecer color", "Nueva pestaña", "Cerrar", "Maximizar", "Restaurar", "Minimizar",
+        "Configuración", "Cerrar pestaña", "clic central", "Título de la pestaña", "Ruta de la carpeta", "usuario@equipo", "Idioma", "Predeterminado del sistema")),
+    "it": ("Italiano", ("Blu (predefinito)", "Nero", "Grafite", "Grigio azzurro", "Verde scuro", "Viola scuro", "Bordeaux", "Marrone",
+        "Colore di sfondo", "Colore personalizzato:", "Reimposta colore", "Nuova scheda", "Chiudi", "Ingrandisci", "Ripristina", "Riduci a icona",
+        "Impostazioni", "Chiudi scheda", "clic centrale", "Titolo della scheda", "Percorso della cartella", "utente@host", "Lingua", "Predefinito di sistema")),
+    "pt": ("Português", ("Azul (predefinido)", "Preto", "Grafite", "Cinza-azulado", "Verde-escuro", "Roxo-escuro", "Bordô", "Castanho",
+        "Cor de fundo", "Cor personalizada:", "Repor cor", "Novo separador", "Fechar", "Maximizar", "Restaurar", "Minimizar",
+        "Definições", "Fechar separador", "clique do meio", "Título do separador", "Caminho da pasta", "utilizador@máquina", "Idioma", "Predefinição do sistema")),
+    "pt_BR": ("Português (Brasil)", ("Azul (padrão)", "Preto", "Grafite", "Cinza-azulado", "Verde-escuro", "Roxo-escuro", "Bordô", "Marrom",
+        "Cor de fundo", "Cor personalizada:", "Redefinir cor", "Nova aba", "Fechar", "Maximizar", "Restaurar", "Minimizar",
+        "Configurações", "Fechar aba", "clique do meio", "Título da aba", "Caminho da pasta", "usuário@host", "Idioma", "Padrão do sistema")),
+    "nl": ("Nederlands", ("Blauw (standaard)", "Zwart", "Grafiet", "Blauwgrijs", "Donkergroen", "Donkerpaars", "Bordeauxrood", "Bruin",
+        "Achtergrondkleur", "Eigen kleur:", "Kleur herstellen", "Nieuw tabblad", "Sluiten", "Maximaliseren", "Herstellen", "Minimaliseren",
+        "Instellingen", "Tabblad sluiten", "middelste klik", "Tabbladtitel", "Mappad", "gebruiker@host", "Taal", "Systeemstandaard")),
+    "pl": ("Polski", ("Niebieski (domyślny)", "Czarny", "Grafitowy", "Niebieskoszary", "Ciemnozielony", "Ciemnofioletowy", "Bordowy", "Brązowy",
+        "Kolor tła", "Własny kolor:", "Resetuj kolor", "Nowa karta", "Zamknij", "Maksymalizuj", "Przywróć", "Minimalizuj",
+        "Ustawienia", "Zamknij kartę", "środkowy przycisk myszy", "Tytuł karty", "Ścieżka folderu", "użytkownik@host", "Język", "Domyślny systemowy")),
+    "cs": ("Čeština", ("Modrá (výchozí)", "Černá", "Grafitová", "Modrošedá", "Tmavě zelená", "Tmavě fialová", "Vínová", "Hnědá",
+        "Barva pozadí", "Vlastní barva:", "Obnovit barvu", "Nový panel", "Zavřít", "Maximalizovat", "Obnovit", "Minimalizovat",
+        "Nastavení", "Zavřít panel", "prostřední tlačítko", "Název panelu", "Cesta ke složce", "uživatel@počítač", "Jazyk", "Výchozí systémový")),
+    "sv": ("Svenska", ("Blå (standard)", "Svart", "Grafit", "Blågrå", "Mörkgrön", "Mörklila", "Vinröd", "Brun",
+        "Bakgrundsfärg", "Egen färg:", "Återställ färg", "Ny flik", "Stäng", "Maximera", "Återställ", "Minimera",
+        "Inställningar", "Stäng flik", "mittenklick", "Fliktitel", "Mappsökväg", "användare@värd", "Språk", "Systemstandard")),
+    "da": ("Dansk", ("Blå (standard)", "Sort", "Grafit", "Blågrå", "Mørkegrøn", "Mørkelilla", "Bordeaux", "Brun",
+        "Baggrundsfarve", "Brugerdefineret farve:", "Nulstil farve", "Nyt faneblad", "Luk", "Maksimér", "Gendan", "Minimér",
+        "Indstillinger", "Luk faneblad", "midterklik", "Fanebladets titel", "Mappesti", "bruger@vært", "Sprog", "Systemstandard")),
+    "fi": ("Suomi", ("Sininen (oletus)", "Musta", "Grafiitti", "Siniharmaa", "Tummanvihreä", "Tummanvioletti", "Viininpunainen", "Ruskea",
+        "Taustaväri", "Oma väri:", "Palauta väri", "Uusi välilehti", "Sulje", "Suurenna", "Palauta", "Pienennä",
+        "Asetukset", "Sulje välilehti", "keskipainike", "Välilehden otsikko", "Kansion polku", "käyttäjä@kone", "Kieli", "Järjestelmän oletus")),
+    "hu": ("Magyar", ("Kék (alapértelmezett)", "Fekete", "Grafit", "Kékesszürke", "Sötétzöld", "Sötétlila", "Bordó", "Barna",
+        "Háttérszín", "Egyéni szín:", "Szín visszaállítása", "Új lap", "Bezárás", "Maximalizálás", "Visszaállítás", "Minimalizálás",
+        "Beállítások", "Lap bezárása", "középső kattintás", "Lap címe", "Mappa elérési útja", "felhasználó@gép", "Nyelv", "Rendszer alapértelmezése")),
+    "tr": ("Türkçe", ("Mavi (varsayılan)", "Siyah", "Grafit", "Mavi gri", "Koyu yeşil", "Koyu mor", "Bordo", "Kahverengi",
+        "Arka plan rengi", "Özel renk:", "Rengi sıfırla", "Yeni sekme", "Kapat", "Büyüt", "Geri yükle", "Küçült",
+        "Ayarlar", "Sekmeyi kapat", "orta tık", "Sekme başlığı", "Klasör yolu", "kullanıcı@bilgisayar", "Dil", "Sistem varsayılanı")),
+    "ca": ("Català", ("Blau (per defecte)", "Negre", "Grafit", "Gris blavós", "Verd fosc", "Lila fosc", "Burdeus", "Marró",
+        "Color de fons", "Color personalitzat:", "Restableix el color", "Pestanya nova", "Tanca", "Maximitza", "Restaura", "Minimitza",
+        "Configuració", "Tanca la pestanya", "clic del mig", "Títol de la pestanya", "Camí de la carpeta", "usuari@màquina", "Llengua", "Per defecte del sistema")),
+    "ja": ("日本語", ("ブルー（デフォルト）", "ブラック", "グラファイト", "ブルーグレー", "ダークグリーン", "ダークパープル", "バーガンディ", "ブラウン",
+        "背景色", "カスタムカラー:", "色をリセット", "新しいタブ", "閉じる", "最大化", "元に戻す", "最小化",
+        "設定", "タブを閉じる", "中クリック", "タブのタイトル", "フォルダーのパス", "ユーザー名@ホスト名", "言語", "システムの既定")),
+    "ko": ("한국어", ("파랑 (기본값)", "검정", "그래파이트", "청회색", "짙은 녹색", "짙은 보라", "자주", "갈색",
+        "배경색", "사용자 지정 색:", "색 초기화", "새 탭", "닫기", "최대화", "복원", "최소화",
+        "설정", "탭 닫기", "가운데 클릭", "탭 제목", "폴더 경로", "사용자@호스트", "언어", "시스템 기본값")),
+    "zh_CN": ("简体中文", ("蓝色（默认）", "黑色", "石墨色", "蓝灰色", "深绿色", "深紫色", "酒红色", "棕色",
+        "背景颜色", "自定义颜色:", "重置颜色", "新建标签页", "关闭", "最大化", "还原", "最小化",
+        "设置", "关闭标签页", "鼠标中键", "标签页标题", "文件夹路径", "用户名@主机名", "语言", "系统默认")),
+    "zh_TW": ("繁體中文", ("藍色（預設）", "黑色", "石墨色", "藍灰色", "深綠色", "深紫色", "酒紅色", "棕色",
+        "背景顏色", "自訂顏色:", "重設顏色", "新增分頁", "關閉", "最大化", "還原", "最小化",
+        "設定", "關閉分頁", "滑鼠中鍵", "分頁標題", "資料夾路徑", "使用者名稱@主機名稱", "語言", "系統預設")),
+}
+TABLE = {code: dict(zip(KEYS, vals)) for code, (_n, vals) in LANGS.items()}
+TAB_TITLE_MODES = ("path", "userhost")
+# country whose flag stands for the language (flags are emoji from the system font, e.g. Noto Color Emoji)
+FLAG_COUNTRY = {
+    "en": "GB", "ru": "RU", "uk": "UA", "de": "DE", "fr": "FR", "es": "ES", "it": "IT", "pt": "PT",
+    "pt_BR": "BR", "nl": "NL", "pl": "PL", "cs": "CZ", "sv": "SE", "da": "DK", "fi": "FI", "hu": "HU",
+    "tr": "TR", "ca": "ES", "ja": "JP", "ko": "KR", "zh_CN": "CN", "zh_TW": "TW",
+}
+
+
+def flag_emoji(country):
+    return "".join(chr(0x1F1E6 + ord(c) - ord("A")) for c in country.upper())
+
+
+def lang_label(code):
+    """Flag + two-letter code, e.g. '\U0001F1F7\U0001F1FA ru'."""
+    return "%s %s" % (flag_emoji(FLAG_COUNTRY[code]), code.split("_")[0])
 
 CONF_DIR = os.path.join(os.path.expanduser("~"), ".config", "ot")
 CONF_FILE = os.path.join(CONF_DIR, "config.json")
@@ -145,16 +238,37 @@ def valid_color(value):
     return Gdk.RGBA().parse(value)
 
 
+def detect_system_lang():
+    """Pick a supported language from LANGUAGE / LC_ALL / LC_MESSAGES / LANG (the variables KDE sets)."""
+    cands = []
+    for var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        cands += [c for c in os.environ.get(var, "").split(":") if c]
+    for c in cands:
+        c = c.split(".")[0].split("@")[0]
+        if c in TABLE:
+            return c
+        base, _, region = c.partition("_")
+        if base == "zh":
+            return "zh_TW" if region.upper() in ("TW", "HK", "MO") else "zh_CN"
+        if base in TABLE:
+            return base
+    return "en"
+
+
 def load_config():
+    cfg = {"bg": DEFAULT_BG, "tab_title": "path", "lang": "auto"}
     try:
         with open(CONF_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        bg = data.get("bg")
-        if valid_color(bg):
-            return {"bg": bg}
+        if valid_color(data.get("bg")):
+            cfg["bg"] = data["bg"]
+        if data.get("tab_title") in TAB_TITLE_MODES:
+            cfg["tab_title"] = data["tab_title"]
+        if data.get("lang") == "auto" or data.get("lang") in TABLE:
+            cfg["lang"] = data["lang"]
     except Exception:
         pass
-    return {"bg": DEFAULT_BG}
+    return cfg
 
 
 def save_config(cfg):
@@ -246,7 +360,10 @@ class OtWindow(Gtk.Window):
         self.rcfile = write_rc()
         self.config = load_config()
         self.bg = self.config["bg"]
+        self.lang = self.config["lang"]
+        self.i18n = []
         self.tab_labels = {}
+        self.close_btns = {}
         self.tab_boxes = {}
         self.pids = {}
         self.cwds = {}
@@ -266,6 +383,7 @@ class OtWindow(Gtk.Window):
 
         self.build_titlebar()
         self.build_settings_popover()
+        self.retranslate()
 
         self.connect("key-press-event", self.on_key)
         self.connect("window-state-event", self.on_window_state)
@@ -273,6 +391,26 @@ class OtWindow(Gtk.Window):
         self.new_tab(self.start_dir)
         self.show_all()
         GLib.timeout_add(500, self.refresh_titles)
+
+    def tr(self, key):
+        code = detect_system_lang() if self.lang == "auto" else self.lang
+        return TABLE.get(code, {}).get(key) or TABLE["en"][key]
+
+    def reg(self, fn):
+        """Register a callable that (re)applies translated text; it is run on every language change."""
+        self.i18n.append(fn)
+        fn()
+
+    def retranslate(self):
+        for fn in self.i18n:
+            fn()
+        self.update_max_btn()
+        for term, btn in self.close_btns.items():
+            btn.set_tooltip_text(self.close_tab_tip())
+        self.refresh_titles()
+
+    def close_tab_tip(self):
+        return "%s (Ctrl+Shift+W, %s)" % (self.tr("close_tab"), self.tr("middle_click"))
 
     def header_button(self, text, tooltip):
         btn = Gtk.Button(label=text)
@@ -312,9 +450,12 @@ class OtWindow(Gtk.Window):
         if fullscreen != self.is_fullscreen:
             self.is_fullscreen = fullscreen
             self.titlebar.set_visible(not fullscreen)
-        self.max_btn.set_label("\u2750" if self.is_maximized else "\u25a1")
-        self.max_btn.set_tooltip_text("Restore" if self.is_maximized else "Maximize")
+        self.update_max_btn()
         return False
+
+    def update_max_btn(self):
+        self.max_btn.set_label("\u2750" if self.is_maximized else "\u25a1")
+        self.max_btn.set_tooltip_text(self.tr("restore") if self.is_maximized else self.tr("maximize"))
 
     def build_titlebar(self):
         bar = Gtk.HeaderBar()
@@ -324,23 +465,27 @@ class OtWindow(Gtk.Window):
 
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.tabs_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.add_btn = self.header_button("+", "New tab (Ctrl+Shift+T)")
+        self.add_btn = self.header_button("+", "")
+        self.reg(lambda: self.add_btn.set_tooltip_text(self.tr("new_tab") + " (Ctrl+Shift+T)"))
         self.add_btn.connect("clicked", lambda _b: self.new_tab())
         left.pack_start(self.tabs_box, False, False, 0)
         left.pack_start(self.add_btn, False, False, 0)
         bar.pack_start(left)
 
-        self.close_win_btn = self.win_button("\u2715", "Close", "ot-wclose")
+        self.close_win_btn = self.win_button("\u2715", "", "ot-wclose")
+        self.reg(lambda: self.close_win_btn.set_tooltip_text(self.tr("close")))
         self.close_win_btn.connect("clicked", lambda _b: self.close())
-        self.max_btn = self.win_button("\u25a1", "Maximize")
+        self.max_btn = self.win_button("\u25a1", "")
         self.max_btn.connect("clicked", lambda _b: self.toggle_maximize())
-        self.min_btn = self.win_button("\u2014", "Minimize")
+        self.min_btn = self.win_button("\u2014", "")
+        self.reg(lambda: self.min_btn.set_tooltip_text(self.tr("minimize")))
         self.min_btn.connect("clicked", lambda _b: self.iconify())
         bar.pack_end(self.close_win_btn)
         bar.pack_end(self.max_btn)
         bar.pack_end(self.min_btn)
 
-        self.menu_btn = self.header_button("\u22ee", "Settings (Ctrl+,)")
+        self.menu_btn = self.header_button("\u22ee", "")
+        self.reg(lambda: self.menu_btn.set_tooltip_text(self.tr("settings") + " (Ctrl+,)"))
         self.menu_btn.connect("clicked", lambda _b: self.show_settings())
         bar.pack_end(self.menu_btn)
 
@@ -363,15 +508,16 @@ class OtWindow(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         root.set_border_width(12)
 
-        title = Gtk.Label(label="Background color")
+        title = Gtk.Label()
         title.set_xalign(0)
+        self.reg(lambda: title.set_text(self.tr("bg_color")))
         root.pack_start(title, False, False, 0)
 
         grid = Gtk.Grid(column_spacing=6, row_spacing=6)
         for i, (hex_color, name) in enumerate(PRESETS):
             sw = Gtk.Button()
             sw.set_size_request(32, 32)
-            sw.set_tooltip_text(name)
+            self.reg(lambda sw=sw, name=name: sw.set_tooltip_text(self.tr(name)))
             sw.set_focus_on_click(False)
             sw.get_style_context().add_class("ot-swatch")
             prov = Gtk.CssProvider()
@@ -386,8 +532,9 @@ class OtWindow(Gtk.Window):
         root.pack_start(grid, False, False, 0)
 
         custom_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        custom_label = Gtk.Label(label="Custom color:")
+        custom_label = Gtk.Label()
         custom_label.set_xalign(0)
+        self.reg(lambda: custom_label.set_text(self.tr("custom_color")))
         self.color_btn = Gtk.ColorButton()
         self.color_btn.set_use_alpha(False)
         self.color_btn.set_rgba(rgba(self.bg))
@@ -396,9 +543,15 @@ class OtWindow(Gtk.Window):
         custom_row.pack_start(self.color_btn, False, False, 0)
         root.pack_start(custom_row, False, False, 0)
 
-        reset = Gtk.Button(label="Reset color")
+        reset = Gtk.Button()
+        self.reg(lambda: reset.set_label(self.tr("reset_color")))
         reset.connect("clicked", lambda _b: self.apply_bg(DEFAULT_BG))
         root.pack_start(reset, False, False, 0)
+
+        root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+
+        self.build_tab_title_radios(root)
+        self.build_lang_picker(root)
 
         root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
@@ -426,6 +579,136 @@ class OtWindow(Gtk.Window):
 
         pop.add(root)
         root.show_all()
+
+    def section_label(self, root, key):
+        label = Gtk.Label()
+        label.set_xalign(0)
+        self.reg(lambda: label.set_text(self.tr(key)))
+        root.pack_start(label, False, False, 0)
+
+    def build_tab_title_radios(self, root):
+        # two choices: plain radio buttons (a dropdown inside a popover renders badly)
+        self.section_label(root, "tab_title")
+        self.tt_radios = {}
+        first = None
+        for mode in TAB_TITLE_MODES:
+            r = Gtk.RadioButton.new_with_label_from_widget(first, "")
+            first = first or r
+            r.set_focus_on_click(False)
+            r.connect("toggled", self.on_tab_title_toggled, mode)
+            self.tt_radios[mode] = r
+            root.pack_start(r, False, False, 0)
+        self.reg(self.fill_tab_title_radios)
+
+    def fill_tab_title_radios(self):
+        names = {"path": "tt_path", "userhost": "tt_userhost"}
+        for mode, r in self.tt_radios.items():
+            r.handler_block_by_func(self.on_tab_title_toggled)
+            r.set_label(self.tr(names[mode]))
+            r.set_active(mode == self.config["tab_title"])
+            r.handler_unblock_by_func(self.on_tab_title_toggled)
+
+    def on_tab_title_toggled(self, btn, mode):
+        if btn.get_active() and self.config.get("tab_title") != mode:
+            self.config["tab_title"] = mode
+            save_config(self.config)
+            self.refresh_titles()
+
+    def build_lang_picker(self, root):
+        """A button that opens a popover with a search field and a scrollable list of languages."""
+        self.section_label(root, "language")
+        self.lang_btn_label = Gtk.Label()
+        self.lang_btn_label.set_xalign(0)
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        inner.pack_start(self.lang_btn_label, True, True, 0)
+        inner.pack_start(Gtk.Label(label="\u25be"), False, False, 0)
+        btn = Gtk.MenuButton()
+        btn.set_focus_on_click(False)
+        btn.add(inner)
+
+        sub = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(8)
+        self.lang_search = Gtk.SearchEntry()
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_size_request(240, 220)
+        self.lang_list = Gtk.ListBox()
+        self.lang_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.lang_list.set_filter_func(self.lang_filter)
+        scroll.add(self.lang_list)
+        box.pack_start(self.lang_search, False, False, 0)
+        box.pack_start(scroll, True, True, 0)
+        sub.add(box)
+        btn.set_popover(sub)
+        self.lang_sub = sub
+
+        self.lang_rows = {}
+        for code in ["auto"] + list(LANGS):
+            row = Gtk.ListBoxRow()
+            lab = Gtk.Label()
+            lab.set_xalign(0)
+            lab.set_margin_top(4)
+            lab.set_margin_bottom(4)
+            lab.set_margin_start(6)
+            lab.set_margin_end(6)
+            row.add(lab)
+            row.lang_code = code
+            self.lang_list.add(row)
+            self.lang_rows[code] = (row, lab)
+
+        self.lang_search.connect("search-changed", lambda _e: self.lang_list.invalidate_filter())
+        self.lang_search.connect("activate", self.on_lang_search_enter)
+        self.lang_list.connect("row-activated", self.on_lang_row)
+        sub.connect("show", self.on_lang_popup)
+        root.pack_start(btn, False, False, 0)
+        self.reg(self.fill_lang_picker)
+        scroll.show_all()
+        box.show_all()
+        inner.show_all()
+
+    def lang_text(self, code):
+        if code == "auto":
+            return "\U0001F310 " + self.tr("lang_auto")
+        return lang_label(code)
+
+    def fill_lang_picker(self):
+        for code, (_row, lab) in self.lang_rows.items():
+            lab.set_text(self.lang_text(code))
+        self.lang_btn_label.set_text(self.lang_text(self.lang))
+        row = self.lang_rows[self.lang][0]
+        self.lang_list.select_row(row)
+        self.lang_list.invalidate_filter()
+
+    def lang_filter(self, row):
+        q = self.lang_search.get_text().strip().lower()
+        if not q:
+            return True
+        code = row.lang_code
+        hay = [self.lang_text(code).lower(), code.lower()]
+        if code != "auto":
+            hay += [LANGS[code][0].lower(), FLAG_COUNTRY[code].lower()]
+        return any(q in h for h in hay)
+
+    def on_lang_popup(self, _p):
+        self.lang_search.set_text("")
+        self.lang_list.invalidate_filter()
+        self.lang_search.grab_focus()
+
+    def on_lang_search_enter(self, _e):
+        for code, (row, _lab) in self.lang_rows.items():
+            if row.get_child_visible() and self.lang_filter(row):
+                self.on_lang_row(self.lang_list, row)
+                return
+
+    def on_lang_row(self, _list, row):
+        code = row.lang_code
+        self.lang_sub.popdown()
+        if code != self.lang:
+            self.lang = code
+            self.config["lang"] = code
+            save_config(self.config)
+            self.retranslate()
 
     def on_custom_color(self, btn):
         self.apply_bg(rgba_to_hex(btn.get_rgba()))
@@ -486,7 +769,8 @@ class OtWindow(Gtk.Window):
         close = Gtk.Button(label="\u2715")
         close.set_relief(Gtk.ReliefStyle.NONE)
         close.set_focus_on_click(False)
-        close.set_tooltip_text("Close tab (Ctrl+Shift+W, middle click)")
+        close.set_tooltip_text(self.close_tab_tip())
+        self.close_btns[term] = close
         ctx = close.get_style_context()
         ctx.add_class("ot-btn")
         ctx.add_class("ot-close")
@@ -519,7 +803,7 @@ class OtWindow(Gtk.Window):
                 ctx.add_class("active")
             else:
                 ctx.remove_class("active")
-        self.set_title(self.title_for(term))
+        self.set_title(self.window_title_for(term))
         term.grab_focus()
 
     def new_tab(self, cwd=None):
@@ -562,6 +846,7 @@ class OtWindow(Gtk.Window):
         self.order.remove(term)
         box = self.tab_boxes.pop(term, None)
         self.tab_labels.pop(term, None)
+        self.close_btns.pop(term, None)
         self.pids.pop(term, None)
         self.cwds.pop(term, None)
         if box is not None:
@@ -599,10 +884,20 @@ class OtWindow(Gtk.Window):
         return self.cwds.get(term) or self.start_dir
 
     def title_for(self, term):
+        """Text of the tab: folder path or user@host, depending on the setting."""
+        if self.config.get("tab_title") == "userhost":
+            try:
+                user = getpass.getuser()
+            except Exception:
+                user = os.environ.get("USER", "user")
+            return "%s@%s" % (user, socket.gethostname())
         path = self.cwd_of(term)
         if not path.endswith("/"):
             path += "/"
-        return "%s: %s" % (APP_NAME, path)
+        return path
+
+    def window_title_for(self, term):
+        return "%s: %s" % (APP_NAME, self.title_for(term))
 
     def refresh_titles(self):
         for term in list(self.order):
@@ -610,8 +905,10 @@ class OtWindow(Gtk.Window):
             text = self.title_for(term)
             if label is not None and label.get_text() != text:
                 label.set_text(text)
-            if term is self.current and self.get_title() != text:
-                self.set_title(text)
+            if term is self.current:
+                wtitle = self.window_title_for(term)
+                if self.get_title() != wtitle:
+                    self.set_title(wtitle)
         return True
 
     def switch_tab(self, step):
@@ -700,7 +997,7 @@ def main():
               "  ot --no-neofetch  run without neofetch\n\n"
               "Tabs live in the window title bar; button + or Ctrl+Shift+T open a new tab,\n"
               "x on a tab, middle click or Ctrl+Shift+W close it,\n"
-              "three-dots button (top right) or Ctrl+,: settings (background color, project site "
+              "three-dots button (top right) or Ctrl+,: settings (background color, tab title, language, project site "
               + SITE + ", version),\n"
               "Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PgUp/PgDn / Alt+1..9 switch tabs,\n"
               "Ctrl+Shift+C/V copy/paste, Ctrl +/-/0 change font size,\n"
