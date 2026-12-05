@@ -14,7 +14,7 @@ It just works, ok? It is just a minimalistic terminal
 ```bash
 git clone https://github.com/publuseba/ot.git
 cd ot
-sudo bash install.sh
+sudo bash code/install.sh
 ```
 
 The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`, `vitetris`, `nsnake`, `fonts-noto-color-emoji` for language flags),
