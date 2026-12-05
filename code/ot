@@ -11,14 +11,15 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import Gdk, GLib, Gtk, Pango, Vte
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
 APP_NAME = "terminal"
-VERSION = "1.4"
+VERSION = "1.4.1"
 SITE = "https://freesof.ru/ot"
 SITE_LABEL = "freesof.ru/ot"
 FONT = "Monospace 11"
 DEFAULT_BG = "#012456"
+MAX_TRANSPARENCY = 80
 FG = "#ffffff"
 PALETTE = [
     "#0c0c0c", "#e74856", "#16c60c", "#ffd700",
@@ -39,82 +40,117 @@ PRESETS = [
 
 KEYS = ("p_blue", "p_black", "p_graphite", "p_bluegray", "p_green", "p_purple", "p_burgundy", "p_brown",
         "bg_color", "custom_color", "reset_color", "new_tab", "close", "maximize", "restore", "minimize",
-        "settings", "close_tab", "middle_click", "tab_title", "tt_path", "tt_userhost", "language", "lang_auto")
+        "settings", "close_tab", "middle_click", "tab_title", "tt_path", "tt_userhost", "language", "lang_auto",
+        "ctx_copy", "ctx_paste", "ctx_cut", "ctx_select_all", "transparency")
 
 # code: (native name, translations in KEYS order)
 LANGS = {
     "en": ("English", ("Blue (default)", "Black", "Graphite", "Blue gray", "Dark green", "Dark purple", "Burgundy", "Brown",
         "Background color", "Custom color:", "Reset color", "New tab", "Close", "Maximize", "Restore", "Minimize",
-        "Settings", "Close tab", "middle click", "Tab title", "Folder path", "user@host", "Language", "System default")),
+        "Settings", "Close tab", "middle click", "Tab title", "Folder path", "user@host", "Language", "System default",
+        "Copy", "Paste", "Cut", "Select all", "Background transparency")),
     "ru": ("Русский", ("Синий (по умолчанию)", "Чёрный", "Графит", "Серо-синий", "Тёмно-зелёный", "Тёмно-фиолетовый", "Бордовый", "Коричневый",
         "Цвет фона", "Свой цвет:", "Сбросить цвет", "Новая вкладка", "Закрыть", "Развернуть", "Восстановить", "Свернуть",
-        "Настройки", "Закрыть вкладку", "средняя кнопка мыши", "Название вкладки", "Путь к папке", "имя_пользователя@имя_пк", "Язык", "Как в системе")),
+        "Настройки", "Закрыть вкладку", "средняя кнопка мыши", "Название вкладки", "Путь к папке", "имя_пользователя@имя_пк", "Язык", "Как в системе",
+        "Копировать", "Вставить", "Вырезать", "Выделить всё", "Прозрачность фона")),
     "uk": ("Українська", ("Синій (типовий)", "Чорний", "Графіт", "Сіро-синій", "Темно-зелений", "Темно-фіолетовий", "Бордовий", "Коричневий",
         "Колір тла", "Власний колір:", "Скинути колір", "Нова вкладка", "Закрити", "Розгорнути", "Відновити", "Згорнути",
-        "Параметри", "Закрити вкладку", "середня кнопка миші", "Назва вкладки", "Шлях до теки", "користувач@вузол", "Мова", "Як у системі")),
+        "Параметри", "Закрити вкладку", "середня кнопка миші", "Назва вкладки", "Шлях до теки", "користувач@вузол", "Мова", "Як у системі",
+        "Копіювати", "Вставити", "Вирізати", "Виділити все", "Прозорість тла")),
+    "bg": ("Български", ("Синьо (по подразбиране)", "Черно", "Графит", "Синьосиво", "Тъмнозелено", "Тъмнолилаво", "Бордо", "Кафяво",
+        "Цвят на фона", "Собствен цвят:", "Нулиране на цвета", "Нов раздел", "Затваряне", "Увеличаване", "Възстановяване", "Свиване",
+        "Настройки", "Затваряне на раздела", "среден бутон на мишката", "Заглавие на раздела", "Път до папката", "потребител@компютър", "Език", "Като в системата",
+        "Копиране", "Поставяне", "Изрязване", "Избиране на всичко", "Прозрачност на фона")),
+    "sr": ("Српски", ("Плава (подразумевано)", "Црна", "Графит", "Сивоплава", "Тамнозелена", "Тамнољубичаста", "Бордо", "Браон",
+        "Боја позадине", "Сопствена боја:", "Врати боју", "Нова картица", "Затвори", "Увећај", "Врати", "Умањи",
+        "Подешавања", "Затвори картицу", "средње дугме миша", "Наслов картице", "Путања до фолдера", "корисник@рачунар", "Језик", "Системски подразумевано",
+        "Копирај", "Налепи", "Исеци", "Изабери све", "Провидност позадине")),
+    "sr_Latn": ("Srpski", ("Plava (podrazumevano)", "Crna", "Grafit", "Sivoplava", "Tamnozelena", "Tamnoljubičasta", "Bordo", "Braon",
+        "Boja pozadine", "Sopstvena boja:", "Vrati boju", "Nova kartica", "Zatvori", "Uvećaj", "Vrati", "Umanji",
+        "Podešavanja", "Zatvori karticu", "srednje dugme miša", "Naslov kartice", "Putanja do foldera", "korisnik@računar", "Jezik", "Sistemski podrazumevano",
+        "Kopiraj", "Nalepi", "Iseci", "Izaberi sve", "Providnost pozadine")),
     "de": ("Deutsch", ("Blau (Standard)", "Schwarz", "Graphit", "Blaugrau", "Dunkelgrün", "Dunkelviolett", "Bordeauxrot", "Braun",
         "Hintergrundfarbe", "Eigene Farbe:", "Farbe zurücksetzen", "Neuer Reiter", "Schließen", "Maximieren", "Wiederherstellen", "Minimieren",
-        "Einstellungen", "Reiter schließen", "Mittelklick", "Reitertitel", "Ordnerpfad", "Benutzer@Rechner", "Sprache", "Systemvorgabe")),
+        "Einstellungen", "Reiter schließen", "Mittelklick", "Reitertitel", "Ordnerpfad", "Benutzer@Rechner", "Sprache", "Systemvorgabe",
+        "Kopieren", "Einfügen", "Ausschneiden", "Alles auswählen", "Hintergrundtransparenz")),
     "fr": ("Français", ("Bleu (par défaut)", "Noir", "Graphite", "Gris bleu", "Vert foncé", "Violet foncé", "Bordeaux", "Marron",
         "Couleur d’arrière-plan", "Couleur personnalisée :", "Réinitialiser la couleur", "Nouvel onglet", "Fermer", "Agrandir", "Restaurer", "Réduire",
-        "Paramètres", "Fermer l’onglet", "clic central", "Titre de l’onglet", "Chemin du dossier", "utilisateur@machine", "Langue", "Par défaut du système")),
+        "Paramètres", "Fermer l’onglet", "clic central", "Titre de l’onglet", "Chemin du dossier", "utilisateur@machine", "Langue", "Par défaut du système",
+        "Copier", "Coller", "Couper", "Tout sélectionner", "Transparence de l’arrière-plan")),
     "es": ("Español", ("Azul (predeterminado)", "Negro", "Grafito", "Gris azulado", "Verde oscuro", "Morado oscuro", "Granate", "Marrón",
         "Color de fondo", "Color personalizado:", "Restablecer color", "Nueva pestaña", "Cerrar", "Maximizar", "Restaurar", "Minimizar",
-        "Configuración", "Cerrar pestaña", "clic central", "Título de la pestaña", "Ruta de la carpeta", "usuario@equipo", "Idioma", "Predeterminado del sistema")),
+        "Configuración", "Cerrar pestaña", "clic central", "Título de la pestaña", "Ruta de la carpeta", "usuario@equipo", "Idioma", "Predeterminado del sistema",
+        "Copiar", "Pegar", "Cortar", "Seleccionar todo", "Transparencia del fondo")),
     "it": ("Italiano", ("Blu (predefinito)", "Nero", "Grafite", "Grigio azzurro", "Verde scuro", "Viola scuro", "Bordeaux", "Marrone",
         "Colore di sfondo", "Colore personalizzato:", "Reimposta colore", "Nuova scheda", "Chiudi", "Ingrandisci", "Ripristina", "Riduci a icona",
-        "Impostazioni", "Chiudi scheda", "clic centrale", "Titolo della scheda", "Percorso della cartella", "utente@host", "Lingua", "Predefinito di sistema")),
+        "Impostazioni", "Chiudi scheda", "clic centrale", "Titolo della scheda", "Percorso della cartella", "utente@host", "Lingua", "Predefinito di sistema",
+        "Copia", "Incolla", "Taglia", "Seleziona tutto", "Trasparenza dello sfondo")),
     "pt": ("Português", ("Azul (predefinido)", "Preto", "Grafite", "Cinza-azulado", "Verde-escuro", "Roxo-escuro", "Bordô", "Castanho",
         "Cor de fundo", "Cor personalizada:", "Repor cor", "Novo separador", "Fechar", "Maximizar", "Restaurar", "Minimizar",
-        "Definições", "Fechar separador", "clique do meio", "Título do separador", "Caminho da pasta", "utilizador@máquina", "Idioma", "Predefinição do sistema")),
+        "Definições", "Fechar separador", "clique do meio", "Título do separador", "Caminho da pasta", "utilizador@máquina", "Idioma", "Predefinição do sistema",
+        "Copiar", "Colar", "Cortar", "Selecionar tudo", "Transparência do fundo")),
     "pt_BR": ("Português (Brasil)", ("Azul (padrão)", "Preto", "Grafite", "Cinza-azulado", "Verde-escuro", "Roxo-escuro", "Bordô", "Marrom",
         "Cor de fundo", "Cor personalizada:", "Redefinir cor", "Nova aba", "Fechar", "Maximizar", "Restaurar", "Minimizar",
-        "Configurações", "Fechar aba", "clique do meio", "Título da aba", "Caminho da pasta", "usuário@host", "Idioma", "Padrão do sistema")),
+        "Configurações", "Fechar aba", "clique do meio", "Título da aba", "Caminho da pasta", "usuário@host", "Idioma", "Padrão do sistema",
+        "Copiar", "Colar", "Recortar", "Selecionar tudo", "Transparência do fundo")),
     "nl": ("Nederlands", ("Blauw (standaard)", "Zwart", "Grafiet", "Blauwgrijs", "Donkergroen", "Donkerpaars", "Bordeauxrood", "Bruin",
         "Achtergrondkleur", "Eigen kleur:", "Kleur herstellen", "Nieuw tabblad", "Sluiten", "Maximaliseren", "Herstellen", "Minimaliseren",
-        "Instellingen", "Tabblad sluiten", "middelste klik", "Tabbladtitel", "Mappad", "gebruiker@host", "Taal", "Systeemstandaard")),
+        "Instellingen", "Tabblad sluiten", "middelste klik", "Tabbladtitel", "Mappad", "gebruiker@host", "Taal", "Systeemstandaard",
+        "Kopiëren", "Plakken", "Knippen", "Alles selecteren", "Achtergrondtransparantie")),
     "pl": ("Polski", ("Niebieski (domyślny)", "Czarny", "Grafitowy", "Niebieskoszary", "Ciemnozielony", "Ciemnofioletowy", "Bordowy", "Brązowy",
         "Kolor tła", "Własny kolor:", "Resetuj kolor", "Nowa karta", "Zamknij", "Maksymalizuj", "Przywróć", "Minimalizuj",
-        "Ustawienia", "Zamknij kartę", "środkowy przycisk myszy", "Tytuł karty", "Ścieżka folderu", "użytkownik@host", "Język", "Domyślny systemowy")),
+        "Ustawienia", "Zamknij kartę", "środkowy przycisk myszy", "Tytuł karty", "Ścieżka folderu", "użytkownik@host", "Język", "Domyślny systemowy",
+        "Kopiuj", "Wklej", "Wytnij", "Zaznacz wszystko", "Przezroczystość tła")),
     "cs": ("Čeština", ("Modrá (výchozí)", "Černá", "Grafitová", "Modrošedá", "Tmavě zelená", "Tmavě fialová", "Vínová", "Hnědá",
         "Barva pozadí", "Vlastní barva:", "Obnovit barvu", "Nový panel", "Zavřít", "Maximalizovat", "Obnovit", "Minimalizovat",
-        "Nastavení", "Zavřít panel", "prostřední tlačítko", "Název panelu", "Cesta ke složce", "uživatel@počítač", "Jazyk", "Výchozí systémový")),
+        "Nastavení", "Zavřít panel", "prostřední tlačítko", "Název panelu", "Cesta ke složce", "uživatel@počítač", "Jazyk", "Výchozí systémový",
+        "Kopírovat", "Vložit", "Vyjmout", "Vybrat vše", "Průhlednost pozadí")),
     "sv": ("Svenska", ("Blå (standard)", "Svart", "Grafit", "Blågrå", "Mörkgrön", "Mörklila", "Vinröd", "Brun",
         "Bakgrundsfärg", "Egen färg:", "Återställ färg", "Ny flik", "Stäng", "Maximera", "Återställ", "Minimera",
-        "Inställningar", "Stäng flik", "mittenklick", "Fliktitel", "Mappsökväg", "användare@värd", "Språk", "Systemstandard")),
+        "Inställningar", "Stäng flik", "mittenklick", "Fliktitel", "Mappsökväg", "användare@värd", "Språk", "Systemstandard",
+        "Kopiera", "Klistra in", "Klipp ut", "Markera allt", "Bakgrundens genomskinlighet")),
     "da": ("Dansk", ("Blå (standard)", "Sort", "Grafit", "Blågrå", "Mørkegrøn", "Mørkelilla", "Bordeaux", "Brun",
         "Baggrundsfarve", "Brugerdefineret farve:", "Nulstil farve", "Nyt faneblad", "Luk", "Maksimér", "Gendan", "Minimér",
-        "Indstillinger", "Luk faneblad", "midterklik", "Fanebladets titel", "Mappesti", "bruger@vært", "Sprog", "Systemstandard")),
+        "Indstillinger", "Luk faneblad", "midterklik", "Fanebladets titel", "Mappesti", "bruger@vært", "Sprog", "Systemstandard",
+        "Kopiér", "Sæt ind", "Klip", "Markér alt", "Baggrundens gennemsigtighed")),
     "fi": ("Suomi", ("Sininen (oletus)", "Musta", "Grafiitti", "Siniharmaa", "Tummanvihreä", "Tummanvioletti", "Viininpunainen", "Ruskea",
         "Taustaväri", "Oma väri:", "Palauta väri", "Uusi välilehti", "Sulje", "Suurenna", "Palauta", "Pienennä",
-        "Asetukset", "Sulje välilehti", "keskipainike", "Välilehden otsikko", "Kansion polku", "käyttäjä@kone", "Kieli", "Järjestelmän oletus")),
+        "Asetukset", "Sulje välilehti", "keskipainike", "Välilehden otsikko", "Kansion polku", "käyttäjä@kone", "Kieli", "Järjestelmän oletus",
+        "Kopioi", "Liitä", "Leikkaa", "Valitse kaikki", "Taustan läpinäkyvyys")),
     "hu": ("Magyar", ("Kék (alapértelmezett)", "Fekete", "Grafit", "Kékesszürke", "Sötétzöld", "Sötétlila", "Bordó", "Barna",
         "Háttérszín", "Egyéni szín:", "Szín visszaállítása", "Új lap", "Bezárás", "Maximalizálás", "Visszaállítás", "Minimalizálás",
-        "Beállítások", "Lap bezárása", "középső kattintás", "Lap címe", "Mappa elérési útja", "felhasználó@gép", "Nyelv", "Rendszer alapértelmezése")),
+        "Beállítások", "Lap bezárása", "középső kattintás", "Lap címe", "Mappa elérési útja", "felhasználó@gép", "Nyelv", "Rendszer alapértelmezése",
+        "Másolás", "Beillesztés", "Kivágás", "Összes kijelölése", "Háttér átlátszósága")),
     "tr": ("Türkçe", ("Mavi (varsayılan)", "Siyah", "Grafit", "Mavi gri", "Koyu yeşil", "Koyu mor", "Bordo", "Kahverengi",
         "Arka plan rengi", "Özel renk:", "Rengi sıfırla", "Yeni sekme", "Kapat", "Büyüt", "Geri yükle", "Küçült",
-        "Ayarlar", "Sekmeyi kapat", "orta tık", "Sekme başlığı", "Klasör yolu", "kullanıcı@bilgisayar", "Dil", "Sistem varsayılanı")),
+        "Ayarlar", "Sekmeyi kapat", "orta tık", "Sekme başlığı", "Klasör yolu", "kullanıcı@bilgisayar", "Dil", "Sistem varsayılanı",
+        "Kopyala", "Yapıştır", "Kes", "Tümünü seç", "Arka plan saydamlığı")),
     "ca": ("Català", ("Blau (per defecte)", "Negre", "Grafit", "Gris blavós", "Verd fosc", "Lila fosc", "Burdeus", "Marró",
         "Color de fons", "Color personalitzat:", "Restableix el color", "Pestanya nova", "Tanca", "Maximitza", "Restaura", "Minimitza",
-        "Configuració", "Tanca la pestanya", "clic del mig", "Títol de la pestanya", "Camí de la carpeta", "usuari@màquina", "Llengua", "Per defecte del sistema")),
+        "Configuració", "Tanca la pestanya", "clic del mig", "Títol de la pestanya", "Camí de la carpeta", "usuari@màquina", "Llengua", "Per defecte del sistema",
+        "Copia", "Enganxa", "Retalla", "Selecciona-ho tot", "Transparència del fons")),
     "ja": ("日本語", ("ブルー（デフォルト）", "ブラック", "グラファイト", "ブルーグレー", "ダークグリーン", "ダークパープル", "バーガンディ", "ブラウン",
         "背景色", "カスタムカラー:", "色をリセット", "新しいタブ", "閉じる", "最大化", "元に戻す", "最小化",
-        "設定", "タブを閉じる", "中クリック", "タブのタイトル", "フォルダーのパス", "ユーザー名@ホスト名", "言語", "システムの既定")),
+        "設定", "タブを閉じる", "中クリック", "タブのタイトル", "フォルダーのパス", "ユーザー名@ホスト名", "言語", "システムの既定",
+        "コピー", "貼り付け", "切り取り", "すべて選択", "背景の透明度")),
     "ko": ("한국어", ("파랑 (기본값)", "검정", "그래파이트", "청회색", "짙은 녹색", "짙은 보라", "자주", "갈색",
         "배경색", "사용자 지정 색:", "색 초기화", "새 탭", "닫기", "최대화", "복원", "최소화",
-        "설정", "탭 닫기", "가운데 클릭", "탭 제목", "폴더 경로", "사용자@호스트", "언어", "시스템 기본값")),
+        "설정", "탭 닫기", "가운데 클릭", "탭 제목", "폴더 경로", "사용자@호스트", "언어", "시스템 기본값",
+        "복사", "붙여넣기", "잘라내기", "모두 선택", "배경 투명도")),
     "zh_CN": ("简体中文", ("蓝色（默认）", "黑色", "石墨色", "蓝灰色", "深绿色", "深紫色", "酒红色", "棕色",
         "背景颜色", "自定义颜色:", "重置颜色", "新建标签页", "关闭", "最大化", "还原", "最小化",
-        "设置", "关闭标签页", "鼠标中键", "标签页标题", "文件夹路径", "用户名@主机名", "语言", "系统默认")),
+        "设置", "关闭标签页", "鼠标中键", "标签页标题", "文件夹路径", "用户名@主机名", "语言", "系统默认",
+        "复制", "粘贴", "剪切", "全选", "背景透明度")),
     "zh_TW": ("繁體中文", ("藍色（預設）", "黑色", "石墨色", "藍灰色", "深綠色", "深紫色", "酒紅色", "棕色",
         "背景顏色", "自訂顏色:", "重設顏色", "新增分頁", "關閉", "最大化", "還原", "最小化",
-        "設定", "關閉分頁", "滑鼠中鍵", "分頁標題", "資料夾路徑", "使用者名稱@主機名稱", "語言", "系統預設")),
+        "設定", "關閉分頁", "滑鼠中鍵", "分頁標題", "資料夾路徑", "使用者名稱@主機名稱", "語言", "系統預設",
+        "複製", "貼上", "剪下", "全選", "背景透明度")),
 }
 TABLE = {code: dict(zip(KEYS, vals)) for code, (_n, vals) in LANGS.items()}
 TAB_TITLE_MODES = ("path", "userhost")
 # country whose flag stands for the language (flags are emoji from the system font, e.g. Noto Color Emoji)
 FLAG_COUNTRY = {
-    "en": "GB", "ru": "RU", "uk": "UA", "de": "DE", "fr": "FR", "es": "ES", "it": "IT", "pt": "PT",
+    "en": "GB", "ru": "RU", "uk": "UA", "bg": "BG", "sr": "RS", "sr_Latn": "RS", "de": "DE", "fr": "FR", "es": "ES", "it": "IT", "pt": "PT",
     "pt_BR": "BR", "nl": "NL", "pl": "PL", "cs": "CZ", "sv": "SE", "da": "DK", "fi": "FI", "hu": "HU",
     "tr": "TR", "ca": "ES", "ja": "JP", "ko": "KR", "zh_CN": "CN", "zh_TW": "TW",
 }
@@ -126,7 +162,8 @@ def flag_emoji(country):
 
 def lang_label(code):
     """Flag + two-letter code, e.g. '\U0001F1F7\U0001F1FA ru'."""
-    return "%s %s" % (flag_emoji(FLAG_COUNTRY[code]), code.split("_")[0])
+    short = "sr-lat" if code == "sr_Latn" else code.split("_")[0]
+    return "%s %s" % (flag_emoji(FLAG_COUNTRY[code]), short)
 
 CONF_DIR = os.path.join(os.path.expanduser("~"), ".config", "ot")
 CONF_FILE = os.path.join(CONF_DIR, "config.json")
@@ -164,14 +201,24 @@ unset _ot_nf
 '''
 
 
-def build_css(bg):
+def css_rgba(hex_color, alpha):
+    c = Gdk.RGBA()
+    c.parse(hex_color)
+    return "rgba(%d, %d, %d, %.2f)" % (round(c.red * 255), round(c.green * 255), round(c.blue * 255), alpha)
+
+
+def build_css(bg, alpha=1.0, see_through=False):
     bar = mix(bg, "#000000", 0.35)
-    active = bg
     hover = mix(bar, "#ffffff", 0.14)
+    menu_bg = mix(bg, "#ffffff", 0.10)
+    win_bg = "transparent" if see_through else bg
+    bar_c = css_rgba(bar, alpha)
+    active_c = css_rgba(bg, alpha)
+    hover_c = css_rgba(hover, alpha)
     return f"""
-window {{ background-color: {bg}; color: {FG}; }}
+window {{ background-color: {win_bg}; color: {FG}; }}
 headerbar.ot-bar {{
-    background-image: none; background-color: {bar}; color: {FG};
+    background-image: none; background-color: {bar_c}; color: {FG};
     border: none; box-shadow: none; min-height: 40px; padding: 0 4px;
 }}
 button.ot-win {{
@@ -199,8 +246,8 @@ popover.background button.ot-swatch {{ border-radius: 16px; }}
     background-color: transparent; color: {FG};
     border-radius: 8px 8px 0 0; margin-top: 6px; padding: 0 2px 0 8px;
 }}
-.ot-tab:hover {{ background-color: {hover}; }}
-.ot-tab.active {{ background-color: {active}; }}
+.ot-tab:hover {{ background-color: {hover_c}; }}
+.ot-tab.active {{ background-color: {active_c}; }}
 button.ot-btn {{
     background-image: none; background-color: transparent; color: {FG};
     border: none; box-shadow: none; text-shadow: none;
@@ -210,6 +257,19 @@ button.ot-btn {{
 button.ot-btn:hover {{ background-image: none; background-color: rgba(255, 255, 255, 0.18); }}
 button.ot-close {{ padding: 0 4px; margin: 4px 2px; min-width: 18px; min-height: 18px; border-radius: 9px; }}
 button.ot-close:hover {{ background-image: none; background-color: rgba(231, 72, 86, 0.85); }}
+menu.ot-menu {{
+    background-image: none; background-color: {menu_bg}; color: {FG};
+    border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px;
+    padding: 6px; margin: 0; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}}
+menu.ot-menu menuitem {{
+    background-image: none; background-color: transparent; color: {FG};
+    border-radius: 8px; padding: 7px 12px; min-height: 20px; margin: 1px 0;
+}}
+menu.ot-menu menuitem label, menu.ot-menu menuitem image {{ color: {FG}; }}
+menu.ot-menu menuitem:hover {{ background-color: rgba(255, 255, 255, 0.16); }}
+menu.ot-menu menuitem:disabled {{ background-color: transparent; }}
+menu.ot-menu menuitem:disabled label, menu.ot-menu menuitem:disabled image {{ color: rgba(255, 255, 255, 0.38); }}
 """
 
 
@@ -244,6 +304,8 @@ def detect_system_lang():
     for var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
         cands += [c for c in os.environ.get(var, "").split(":") if c]
     for c in cands:
+        if c.startswith("sr") and ("@latin" in c or "Latn" in c):
+            return "sr_Latn"
         c = c.split(".")[0].split("@")[0]
         if c in TABLE:
             return c
@@ -256,7 +318,7 @@ def detect_system_lang():
 
 
 def load_config():
-    cfg = {"bg": DEFAULT_BG, "tab_title": "path", "lang": "auto"}
+    cfg = {"bg": DEFAULT_BG, "tab_title": "path", "lang": "auto", "transparency": 0}
     try:
         with open(CONF_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -266,6 +328,9 @@ def load_config():
             cfg["tab_title"] = data["tab_title"]
         if data.get("lang") == "auto" or data.get("lang") in TABLE:
             cfg["lang"] = data["lang"]
+        t = data.get("transparency")
+        if isinstance(t, int) and not isinstance(t, bool) and 0 <= t <= MAX_TRANSPARENCY:
+            cfg["transparency"] = t
     except Exception:
         pass
     return cfg
@@ -372,8 +437,18 @@ class OtWindow(Gtk.Window):
         self.is_fullscreen = False
         self.is_maximized = False
 
+        self.transparency = self.config["transparency"]
+        self.save_id = None
+        self.ctx_menu = None
+        screen = Gdk.Screen.get_default()
+        visual = screen.get_rgba_visual()
+        self.alpha_ok = bool(visual) and screen.is_composited()
+        if self.alpha_ok:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+
         self.css = Gtk.CssProvider()
-        self.css.load_from_data(build_css(self.bg).encode())
+        self.reload_css()
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
@@ -391,6 +466,12 @@ class OtWindow(Gtk.Window):
         self.new_tab(self.start_dir)
         self.show_all()
         GLib.timeout_add(500, self.refresh_titles)
+
+    def alpha(self):
+        return 1.0 - self.transparency / 100.0 if self.alpha_ok else 1.0
+
+    def reload_css(self):
+        self.css.load_from_data(build_css(self.bg, self.alpha(), self.alpha_ok).encode())
 
     def tr(self, key):
         code = detect_system_lang() if self.lang == "auto" else self.lang
@@ -547,6 +628,22 @@ class OtWindow(Gtk.Window):
         self.reg(lambda: reset.set_label(self.tr("reset_color")))
         reset.connect("clicked", lambda _b: self.apply_bg(DEFAULT_BG))
         root.pack_start(reset, False, False, 0)
+
+        t_label = Gtk.Label()
+        t_label.set_xalign(0)
+        self.reg(lambda: t_label.set_text(self.tr("transparency")))
+        root.pack_start(t_label, False, False, 0)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, MAX_TRANSPARENCY, 1)
+        scale.set_digits(0)
+        scale.set_draw_value(True)
+        scale.set_value_pos(Gtk.PositionType.RIGHT)
+        scale.set_size_request(220, -1)
+        scale.set_value(self.transparency)
+        scale.set_sensitive(self.alpha_ok)
+        scale.connect("format-value", lambda _s, v: "%d%%" % v)
+        scale.connect("value-changed", self.on_transparency)
+        self.t_scale = scale
+        root.pack_start(scale, False, False, 0)
 
         root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
@@ -739,13 +836,30 @@ class OtWindow(Gtk.Window):
                 pass
 
     def style_term(self, term):
-        term.set_colors(rgba(FG), rgba(self.bg), [rgba(c) for c in PALETTE])
+        back = rgba(self.bg)
+        back.alpha = self.alpha()
+        term.set_colors(rgba(FG), back, [rgba(c) for c in PALETTE])
         term.set_color_cursor(rgba(FG))
         term.set_color_cursor_foreground(rgba(self.bg))
 
+    def on_transparency(self, scale):
+        self.transparency = int(round(scale.get_value()))
+        self.reload_css()
+        for term in self.order:
+            self.style_term(term)
+        if self.save_id is not None:
+            GLib.source_remove(self.save_id)
+        self.save_id = GLib.timeout_add(400, self.save_transparency)
+
+    def save_transparency(self):
+        self.save_id = None
+        self.config["transparency"] = self.transparency
+        save_config(self.config)
+        return False
+
     def apply_bg(self, hex_color, save=True):
         self.bg = hex_color
-        self.css.load_from_data(build_css(hex_color).encode())
+        self.reload_css()
         for term in self.order:
             self.style_term(term)
         self.color_btn.set_rgba(rgba(hex_color))
@@ -828,12 +942,61 @@ class OtWindow(Gtk.Window):
         )
 
         term.connect("child-exited", self.on_child_exited)
+        term.connect("button-press-event", self.on_term_button)
 
         self.order.append(term)
         self.stack.add(term)
         self.tabs_box.pack_start(self.make_tab(term), False, False, 0)
         term.show()
         self.select_tab(term)
+
+    def on_term_button(self, term, event):
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+            self.show_context_menu(term, event)
+            return True
+        return False
+
+    def menu_item(self, term, key, icon, hint, enabled, action):
+        item = Gtk.MenuItem()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        image = Gtk.Image.new_from_gicon(
+            Gio.ThemedIcon.new_from_names([icon + "-symbolic", icon]), Gtk.IconSize.MENU)
+        box.pack_start(image, False, False, 0)
+        label = Gtk.Label(label=self.tr(key))
+        label.set_xalign(0)
+        label.set_margin_end(18)
+        box.pack_start(label, True, True, 0)
+        if hint:
+            hint_label = Gtk.Label(label=hint)
+            hint_label.set_xalign(1)
+            hint_label.set_opacity(0.55)
+            box.pack_end(hint_label, False, False, 0)
+        item.add(box)
+        item.set_sensitive(enabled)
+        item.connect("activate", lambda _i: (action(), term.grab_focus()))
+        return item
+
+    def cut_selection(self, term):
+        term.copy_clipboard_format(Vte.Format.TEXT)
+        term.unselect_all()
+
+    def show_context_menu(self, term, event):
+        has_selection = term.get_has_selection()
+        can_paste = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_is_text_available()
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class("ot-menu")
+        entries = (
+            ("ctx_copy", "edit-copy", "Ctrl+Shift+C", has_selection, lambda: term.copy_clipboard_format(Vte.Format.TEXT)),
+            ("ctx_paste", "edit-paste", "Ctrl+Shift+V", can_paste, term.paste_clipboard),
+            ("ctx_cut", "edit-cut", None, has_selection, lambda: self.cut_selection(term)),
+            ("ctx_select_all", "edit-select-all", None, True, term.select_all),
+        )
+        for key, icon, hint, enabled, action in entries:
+            menu.append(self.menu_item(term, key, icon, hint, enabled, action))
+        menu.connect("selection-done", lambda m: GLib.idle_add(m.destroy))
+        menu.show_all()
+        self.ctx_menu = menu
+        menu.popup_at_pointer(event)
 
     def close_tab(self, term):
         if term is None or term not in self.order:
@@ -997,9 +1160,10 @@ def main():
               "  ot --no-neofetch  run without neofetch\n\n"
               "Tabs live in the window title bar; button + or Ctrl+Shift+T open a new tab,\n"
               "x on a tab, middle click or Ctrl+Shift+W close it,\n"
-              "three-dots button (top right) or Ctrl+,: settings (background color, tab title, language, project site "
+              "three-dots button (top right) or Ctrl+,: settings (background color, transparency, tab title, language, project site "
               + SITE + ", version),\n"
               "Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PgUp/PgDn / Alt+1..9 switch tabs,\n"
+              "right click: copy / paste / cut / select all menu,\n"
               "Ctrl+Shift+C/V copy/paste, Ctrl +/-/0 change font size,\n"
               "F11 fullscreen on/off\n"
               "tetris / snake: games (vitetris / nsnake)")
