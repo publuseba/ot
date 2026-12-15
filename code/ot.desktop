@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=terminal
-GenericName=Terminal
-Comment=Minimalist terminal
+Name=Terminal
+GenericName=Terminal Emulator
+Comment=Orizon OS Terminal
 Exec=ot
 Icon=ot
 Terminal=false
 Categories=System;TerminalEmulator;
 Keywords=terminal;console;bash;shell;
-StartupWMClass=terminal
+StartupWMClass=ot
 X-KDE-Shortcuts=Ctrl+Alt+T

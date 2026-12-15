@@ -2,6 +2,7 @@
 import getpass
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -9,12 +10,14 @@ from urllib.parse import unquote, urlparse
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
-APP_NAME = "terminal"
-VERSION = "1.4.1"
+APP_NAME = "Terminal"
+APP_ID = "ot"
+VERSION = "1.5"
 SITE = "https://freesof.ru/ot"
 SITE_LABEL = "freesof.ru/ot"
 FONT = "Monospace 11"
@@ -43,7 +46,7 @@ KEYS = ("p_blue", "p_black", "p_graphite", "p_bluegray", "p_green", "p_purple", 
         "settings", "close_tab", "middle_click", "tab_title", "tt_path", "tt_userhost", "language", "lang_auto",
         "ctx_copy", "ctx_paste", "ctx_cut", "ctx_select_all", "transparency")
 
-# code: (native name, translations in KEYS order)
+                                                 
 LANGS = {
     "en": ("English", ("Blue (default)", "Black", "Graphite", "Blue gray", "Dark green", "Dark purple", "Burgundy", "Brown",
         "Background color", "Custom color:", "Reset color", "New tab", "Close", "Maximize", "Restore", "Minimize",
@@ -147,8 +150,35 @@ LANGS = {
         "複製", "貼上", "剪下", "全選", "背景透明度")),
 }
 TABLE = {code: dict(zip(KEYS, vals)) for code, (_n, vals) in LANGS.items()}
+EXTRA = {
+    "en": ("Find…", "Previous match", "Next match", "Close search", "Are you sure you want to close?", "Are you sure you want to close Terminal?", "A command is still running in this terminal."),
+    "ru": ("Поиск…", "Предыдущее совпадение", "Следующее совпадение", "Закрыть поиск", "Точно закрыть?", "Точно закрыть Terminal?", "В терминале ещё выполняется команда."),
+    "uk": ("Пошук…", "Попередній збіг", "Наступний збіг", "Закрити пошук", "Справді закрити?", "Справді закрити Terminal?", "У терміналі ще виконується команда."),
+    "bg": ("Търсене…", "Предишно съвпадение", "Следващо съвпадение", "Затвори търсенето", "Сигурни ли сте, че искате да затворите?", "Да затворя ли Terminal?", "В терминала все още се изпълнява команда."),
+    "sr": ("Претрага…", "Претходно поклапање", "Следеће поклапање", "Затвори претрагу", "Сигурно желите да затворите?", "Сигурно затворити Terminal?", "Команда се и даље извршава у овом терминалу."),
+    "sr_Latn": ("Pretraga…", "Prethodno poklapanje", "Sledeće poklapanje", "Zatvori pretragu", "Sigurno želite da zatvorite?", "Sigurno zatvoriti Terminal?", "Komanda se i dalje izvršava u ovom terminalu."),
+    "de": ("Suchen…", "Vorheriger Treffer", "Nächster Treffer", "Suche schließen", "Möchten Sie wirklich schließen?", "Terminal wirklich schließen?", "In diesem Terminal läuft noch ein Befehl."),
+    "fr": ("Rechercher…", "Résultat précédent", "Résultat suivant", "Fermer la recherche", "Voulez-vous vraiment fermer ?", "Fermer Terminal ?", "Une commande est encore en cours dans ce terminal."),
+    "es": ("Buscar…", "Coincidencia anterior", "Coincidencia siguiente", "Cerrar búsqueda", "¿Seguro que quieres cerrar?", "¿Cerrar Terminal?", "Aún se está ejecutando un comando en esta terminal."),
+    "it": ("Cerca…", "Risultato precedente", "Risultato successivo", "Chiudi ricerca", "Vuoi davvero chiudere?", "Chiudere Terminal?", "È ancora in esecuzione un comando in questo terminale."),
+    "pt": ("Pesquisar…", "Resultado anterior", "Resultado seguinte", "Fechar pesquisa", "Tem a certeza de que pretende fechar?", "Fechar o Terminal?", "Ainda há um comando em execução neste terminal."),
+    "pt_BR": ("Pesquisar…", "Resultado anterior", "Próximo resultado", "Fechar pesquisa", "Tem certeza de que deseja fechar?", "Fechar o Terminal?", "Ainda há um comando em execução neste terminal."),
+    "nl": ("Zoeken…", "Vorige overeenkomst", "Volgende overeenkomst", "Zoeken sluiten", "Weet je zeker dat je wilt sluiten?", "Terminal sluiten?", "Er wordt nog een opdracht uitgevoerd in deze terminal."),
+    "pl": ("Szukaj…", "Poprzedni wynik", "Następny wynik", "Zamknij wyszukiwanie", "Czy na pewno zamknąć?", "Zamknąć Terminal?", "W tym terminalu nadal działa polecenie."),
+    "cs": ("Hledat…", "Předchozí shoda", "Další shoda", "Zavřít hledání", "Opravdu zavřít?", "Zavřít Terminal?", "V tomto terminálu stále běží příkaz."),
+    "sv": ("Sök…", "Föregående träff", "Nästa träff", "Stäng sökning", "Vill du verkligen stänga?", "Stäng Terminal?", "Ett kommando körs fortfarande i den här terminalen."),
+    "da": ("Søg…", "Forrige resultat", "Næste resultat", "Luk søgning", "Er du sikker på, at du vil lukke?", "Luk Terminal?", "En kommando kører stadig i denne terminal."),
+    "fi": ("Hae…", "Edellinen osuma", "Seuraava osuma", "Sulje haku", "Haluatko varmasti sulkea?", "Suljetaanko Terminal?", "Tässä päätteessä suoritetaan yhä komentoa."),
+    "hu": ("Keresés…", "Előző találat", "Következő találat", "Keresés bezárása", "Biztosan be szeretné zárni?", "Bezárja a Terminalt?", "Ebben a terminálban még fut egy parancs."),
+    "tr": ("Ara…", "Önceki eşleşme", "Sonraki eşleşme", "Aramayı kapat", "Kapatmak istediğinizden emin misiniz?", "Terminal kapatılsın mı?", "Bu terminalde hâlâ bir komut çalışıyor."),
+    "ca": ("Cerca…", "Coincidència anterior", "Coincidència següent", "Tanca la cerca", "Segur que vols tancar?", "Tancar Terminal?", "Encara s'està executant una ordre en aquest terminal."),
+    "ja": ("検索…", "前の一致", "次の一致", "検索を閉じる", "本当に閉じますか？", "Terminalを閉じますか？", "このターミナルではコマンドがまだ実行中です。"),
+    "ko": ("검색…", "이전 일치", "다음 일치", "검색 닫기", "정말 닫으시겠습니까?", "Terminal을 닫으시겠습니까?", "이 터미널에서 명령이 아직 실행 중입니다."),
+    "zh_CN": ("搜索…", "上一个匹配项", "下一个匹配项", "关闭搜索", "确定要关闭吗？", "确定关闭 Terminal 吗？", "此终端中仍有命令正在运行。"),
+    "zh_TW": ("搜尋…", "上一個相符項目", "下一個相符項目", "關閉搜尋", "確定要關閉嗎？", "確定關閉 Terminal 嗎？", "此終端中仍有命令正在執行。"),
+}
 TAB_TITLE_MODES = ("path", "userhost")
-# country whose flag stands for the language (flags are emoji from the system font, e.g. Noto Color Emoji)
+                                                                                                          
 FLAG_COUNTRY = {
     "en": "GB", "ru": "RU", "uk": "UA", "bg": "BG", "sr": "RS", "sr_Latn": "RS", "de": "DE", "fr": "FR", "es": "ES", "it": "IT", "pt": "PT",
     "pt_BR": "BR", "nl": "NL", "pl": "PL", "cs": "CZ", "sv": "SE", "da": "DK", "fi": "FI", "hu": "HU",
@@ -452,9 +482,34 @@ class OtWindow(Gtk.Window):
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
+        self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.add(self.root_box)
+        self.search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.search_bar.set_margin_start(8)
+        self.search_bar.set_margin_end(8)
+        self.search_bar.set_margin_top(6)
+        self.search_bar.set_margin_bottom(6)
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_placeholder_text(self.tr("search_placeholder"))
+        self.search_entry.set_hexpand(True)
+        self.search_entry.connect("search-changed", self.on_search_changed)
+        self.search_entry.connect("activate", lambda _e: self.search_next())
+        self.search_prev_btn = Gtk.Button(label="↑")
+        self.search_next_btn = Gtk.Button(label="↓")
+        self.search_close_btn = Gtk.Button(label="✕")
+        self.search_prev_btn.set_tooltip_text(self.tr("search_previous"))
+        self.search_next_btn.set_tooltip_text(self.tr("search_next"))
+        self.search_close_btn.set_tooltip_text(self.tr("search_close") + " (Esc)")
+        self.search_prev_btn.connect("clicked", lambda _b: self.search_previous())
+        self.search_next_btn.connect("clicked", lambda _b: self.search_next())
+        self.search_close_btn.connect("clicked", lambda _b: self.hide_search())
+        for child in (self.search_entry, self.search_prev_btn, self.search_next_btn, self.search_close_btn):
+            self.search_bar.pack_start(child, child is self.search_entry, child is self.search_entry, 0)
+        self.search_bar.hide()
+
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        self.add(self.stack)
+        self.root_box.pack_start(self.stack, True, True, 0)
 
         self.build_titlebar()
         self.build_settings_popover()
@@ -462,10 +517,50 @@ class OtWindow(Gtk.Window):
 
         self.connect("key-press-event", self.on_key)
         self.connect("window-state-event", self.on_window_state)
-        self.connect("destroy", Gtk.main_quit)
+        self.connect("delete-event", self.on_delete_event)
+        self.connect("destroy", self.on_window_destroy)
+                                                                                                  
         self.new_tab(self.start_dir)
         self.show_all()
+        self.search_bar.hide()
         GLib.timeout_add(500, self.refresh_titles)
+
+    def on_window_destroy(self, _window):
+        Gtk.main_quit()
+
+    def has_foreground_command(self, term):
+        """Detect a foreground job (ssh, sudo -i, editors, etc.) on this terminal's PTY."""
+        pid = self.pids.get(term)
+        if not pid:
+            return False
+        try:
+            fd = term.get_pty().get_fd()
+            foreground_pgrp = os.tcgetpgrp(fd)
+            shell_pgrp = os.getpgid(pid)
+            return foreground_pgrp != shell_pgrp
+        except (OSError, GLib.Error, AttributeError):
+            return False
+
+    def ask_close_running(self, terms, window=False):
+        running = [term for term in terms if self.has_foreground_command(term)]
+        if not running:
+            return True
+        dialog = Gtk.MessageDialog(
+            transient_for=self, modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.NONE,
+            text=self.tr("confirm_window") if window else self.tr("confirm_running"),
+        )
+        dialog.format_secondary_text(self.tr("confirm_detail"))
+        dialog.add_button(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL)
+        dialog.add_button(Gtk.STOCK_CLOSE, Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        response = dialog.run()
+        dialog.destroy()
+        return response == Gtk.ResponseType.ACCEPT
+
+    def on_delete_event(self, _window, _event):
+        return not self.ask_close_running(list(self.order), window=True)
 
     def alpha(self):
         return 1.0 - self.transparency / 100.0 if self.alpha_ok else 1.0
@@ -475,6 +570,11 @@ class OtWindow(Gtk.Window):
 
     def tr(self, key):
         code = detect_system_lang() if self.lang == "auto" else self.lang
+        extra_index = {"search_placeholder": 0, "search_previous": 1, "search_next": 2,
+                       "search_close": 3, "confirm_running": 4, "confirm_window": 5,
+                       "confirm_detail": 6}
+        if key in extra_index:
+            return EXTRA.get(code, EXTRA["en"])[extra_index[key]]
         return TABLE.get(code, {}).get(key) or TABLE["en"][key]
 
     def reg(self, fn):
@@ -486,6 +586,11 @@ class OtWindow(Gtk.Window):
         for fn in self.i18n:
             fn()
         self.update_max_btn()
+        self.search_entry.set_placeholder_text(self.tr("search_placeholder"))
+        self.search_btn.set_tooltip_text(self.tr("search_placeholder") + " (Ctrl+Shift+F)")
+        self.search_prev_btn.set_tooltip_text(self.tr("search_previous"))
+        self.search_next_btn.set_tooltip_text(self.tr("search_next"))
+        self.search_close_btn.set_tooltip_text(self.tr("search_close") + " (Esc)")
         for term, btn in self.close_btns.items():
             btn.set_tooltip_text(self.close_tab_tip())
         self.refresh_titles()
@@ -551,6 +656,11 @@ class OtWindow(Gtk.Window):
         self.add_btn.connect("clicked", lambda _b: self.new_tab())
         left.pack_start(self.tabs_box, False, False, 0)
         left.pack_start(self.add_btn, False, False, 0)
+        self.search_btn = self.header_button("⌕", "")
+        self.reg(lambda: self.search_btn.set_tooltip_text(self.tr("search_placeholder") + " (Ctrl+Shift+F)"))
+        self.search_btn.connect("clicked", lambda _b: self.show_search())
+        left.pack_start(self.search_btn, False, False, 0)
+        left.pack_start(self.search_bar, False, False, 0)
         bar.pack_start(left)
 
         self.close_win_btn = self.win_button("\u2715", "", "ot-wclose")
@@ -684,7 +794,7 @@ class OtWindow(Gtk.Window):
         root.pack_start(label, False, False, 0)
 
     def build_tab_title_radios(self, root):
-        # two choices: plain radio buttons (a dropdown inside a popover renders badly)
+                                                                                      
         self.section_label(root, "tab_title")
         self.tt_radios = {}
         first = None
@@ -906,6 +1016,41 @@ class OtWindow(Gtk.Window):
             return True
         return False
 
+    def show_search(self):
+        if not self.current:
+            return
+        self.search_bar.show_all()
+        self.search_entry.grab_focus()
+        self.search_entry.select_region(0, -1)
+
+    def hide_search(self):
+        self.search_bar.hide()
+        if self.current:
+            self.current.grab_focus()
+
+    def on_search_changed(self, entry):
+        term = self.current
+        query = entry.get_text()
+        if not term or not query:
+            if term:
+                term.search_set_regex(None, 0)
+            return
+        try:
+            regex = Vte.Regex.new_for_search(re.escape(query), -1, 0)
+            term.search_set_regex(regex, 0)
+            term.search_set_wrap_around(True)
+            term.search_find_next()
+        except Exception as exc:
+            print("Terminal search error:", exc, file=sys.stderr)
+
+    def search_next(self):
+        if self.current and self.search_entry.get_text():
+            self.current.search_find_next()
+
+    def search_previous(self):
+        if self.current and self.search_entry.get_text():
+            self.current.search_find_previous()
+
     def select_tab(self, term):
         if term not in self.order:
             return
@@ -918,6 +1063,8 @@ class OtWindow(Gtk.Window):
             else:
                 ctx.remove_class("active")
         self.set_title(self.window_title_for(term))
+        if self.search_bar.get_visible() and self.search_entry.get_text():
+            self.on_search_changed(self.search_entry)
         term.grab_focus()
 
     def new_tab(self, cwd=None):
@@ -943,12 +1090,34 @@ class OtWindow(Gtk.Window):
 
         term.connect("child-exited", self.on_child_exited)
         term.connect("button-press-event", self.on_term_button)
+        try:
+            url_regex = Vte.Regex.new_for_match(r"https?://[^\s<>()\"']+", -1, 0)
+            url_tag = term.match_add_regex(url_regex, 0)
+            term.match_set_cursor_name(url_tag, "pointer")
+        except Exception as exc:
+            print("URL matching unavailable:", exc, file=sys.stderr)
+        term.connect("button-press-event", self.on_term_link_click)
 
         self.order.append(term)
         self.stack.add(term)
         self.tabs_box.pack_start(self.make_tab(term), False, False, 0)
         term.show()
         self.select_tab(term)
+
+    def on_term_link_click(self, term, event):
+        if event.button != 1 or not (event.state & Gdk.ModifierType.CONTROL_MASK):
+            return False
+        try:
+            _tag, match = term.match_check_event(event)
+            if match:
+                url = match.rstrip(".,;:!?)\\]}")
+                parsed = urlparse(url)
+                if parsed.scheme in ("http", "https") and parsed.netloc:
+                    Gio.AppInfo.launch_default_for_uri(url, None)
+                    return True
+        except Exception as exc:
+            print("Could not open terminal link:", exc, file=sys.stderr)
+        return False
 
     def on_term_button(self, term, event):
         if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
@@ -998,8 +1167,10 @@ class OtWindow(Gtk.Window):
         self.ctx_menu = menu
         menu.popup_at_pointer(event)
 
-    def close_tab(self, term):
+    def close_tab(self, term, force=False):
         if term is None or term not in self.order:
+            return
+        if not force and not self.ask_close_running([term]):
             return
         try:
             term.disconnect_by_func(self.on_child_exited)
@@ -1024,7 +1195,7 @@ class OtWindow(Gtk.Window):
             self.select_tab(self.order[min(idx, len(self.order) - 1)])
 
     def on_child_exited(self, term, _status):
-        self.close_tab(term)
+        self.close_tab(term, force=True)
 
     def on_spawned(self, term, pid, _error, *_args):
         if pid and pid > 0:
@@ -1103,7 +1274,14 @@ class OtWindow(Gtk.Window):
                     return True
             return False
         if not ctrl or alt:
+            if "escape" in names and self.search_bar.get_visible():
+                self.hide_search()
+                return True
             return False
+
+        if shift and "f" in names:
+            self.show_search()
+            return True
 
         if not shift and "comma" in names:
             self.show_settings()
@@ -1154,7 +1332,7 @@ class OtWindow(Gtk.Window):
 
 def main():
     if "-h" in sys.argv or "--help" in sys.argv:
-        print("terminal (ot v" + VERSION + ") - ORIZON OS terminal\n"
+        print("Terminal (ot v" + VERSION + ") - ORIZON OS terminal\n"
               "  ot                run app\n"
               "  ot [DIR]          open the first tab in DIR (also -w DIR / --working-directory DIR)\n"
               "  ot --no-neofetch  run without neofetch\n\n"
@@ -1164,11 +1342,11 @@ def main():
               + SITE + ", version),\n"
               "Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PgUp/PgDn / Alt+1..9 switch tabs,\n"
               "right click: copy / paste / cut / select all menu,\n"
-              "Ctrl+Shift+C/V copy/paste, Ctrl +/-/0 change font size,\n"
+              "Ctrl+Shift+C/V copy/paste, Ctrl+Shift+F search, Ctrl +/-/0 change font size,\n"
               "F11 fullscreen on/off\n"
               "tetris / snake: games (vitetris / nsnake)")
         return
-    GLib.set_prgname(APP_NAME)
+    GLib.set_prgname(APP_ID)
     GLib.set_application_name(APP_NAME)
     Gtk.Window.set_default_icon_name("ot")
     neofetch, path = parse_args(sys.argv)
