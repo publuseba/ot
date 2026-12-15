@@ -2,7 +2,7 @@
 
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
 
-![ot](https://i.imgur.com/tUhXPqH.png)
+![ot](https://i.imgur.com/Vl3moCz.png)
 
 ## Features
 
@@ -49,6 +49,7 @@ snake               # Snake (nsnake)
 | Ctrl+Shift+T | new tab (also the `+` after the last tab) |
 | Ctrl+, | settings (also the `⋮` button) |
 | Ctrl+Shift+W | close tab |
+| Ctrl+Shift+F | search |
 | Ctrl+PgUp / PgDn, Ctrl+Tab / Ctrl+Shift+Tab | previous / next tab |
 | Alt+1…8 / Alt+9 | go to tab N / last tab |
 | Ctrl + / − / 0 | font size |
