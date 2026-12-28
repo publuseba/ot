@@ -1,12 +1,264 @@
 #!/usr/bin/env python3
 import getpass
 import json
+import math
 import os
 import re
 import socket
 import subprocess
 import sys
 from urllib.parse import unquote, urlparse
+
+# ---- built-in games: "tetris" and "snake" are links to ot; they run in the terminal, without GTK
+SHAPES = (                  # cells of the spawn position, box size, color
+    (((0, 1), (1, 1), (2, 1), (3, 1)), 4, 6),     # I
+    (((0, 0), (1, 0), (0, 1), (1, 1)), 2, 3),     # O
+    (((1, 0), (0, 1), (1, 1), (2, 1)), 3, 5),     # T
+    (((1, 0), (2, 0), (0, 1), (1, 1)), 3, 2),     # S
+    (((0, 0), (1, 0), (1, 1), (2, 1)), 3, 1),     # Z
+    (((0, 0), (0, 1), (1, 1), (2, 1)), 3, 4),     # J
+    (((2, 0), (0, 1), (1, 1), (2, 1)), 3, 7),     # L
+)
+MOVES = {"left": ("a", "ф"), "right": ("d", "в"), "up": ("w", "ц"), "down": ("s", "ы"),
+         "pause": ("p", "з"), "quit": ("q", "й", "\x1b"), "restart": ("r", "к")}
+
+
+def read_action(scr):
+    try:
+        key = scr.get_wch()
+    except curses.error:
+        return None
+    if isinstance(key, int):
+        return {curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right",
+                curses.KEY_UP: "up", curses.KEY_DOWN: "down"}.get(key)
+    if key == " ":
+        return "drop"
+    return next((name for name, keys in MOVES.items() if key.lower() in keys), None)
+
+
+def put(scr, y, x, text, attr=0):
+    try:
+        scr.addstr(y, x, text, attr)
+    except curses.error:
+        pass
+
+
+def frame(scr, y, x, h, w):
+    put(scr, y, x, "┌" + "─" * w + "┐")
+    for row in range(1, h + 1):
+        put(scr, y + row, x, "│")
+        put(scr, y + row, x + w + 1, "│")
+    put(scr, y + h + 1, x, "└" + "─" * w + "┘")
+
+
+def fits_screen(scr, h, w):
+    rows, cols = scr.getmaxyx()
+    if rows >= h and cols >= w:
+        return True
+    put(scr, 0, 0, "Make the window bigger: %dx%d (q: quit)" % (w, h))
+    return False
+
+
+class Tetris:
+    W, H = 10, 20
+
+    def __init__(self):
+        self.board = [[0] * self.W for _ in range(self.H)]
+        self.score = self.lines = 0
+        self.over = False
+        self.next = random.choice(SHAPES)
+        self.spawn()
+
+    @property
+    def level(self):
+        return self.lines // 10 + 1
+
+    def delay(self):
+        return max(0.08, 0.8 * 0.85 ** (self.level - 1))
+
+    def spawn(self):
+        cells, self.size, self.color = self.next
+        self.next = random.choice(SHAPES)
+        self.cells = list(cells)
+        self.x, self.y = (self.W - self.size) // 2, 0
+        self.over = not self.free(self.cells, self.x, self.y)
+
+    def free(self, cells, x, y):
+        return all(0 <= x + cx < self.W and y + cy < self.H and not self.board[y + cy][x + cx]
+                   for cx, cy in cells)
+
+    def move(self, dx, dy):
+        if not self.free(self.cells, self.x + dx, self.y + dy):
+            return False
+        self.x, self.y = self.x + dx, self.y + dy
+        return True
+
+    def rotate(self):
+        turned = [(self.size - 1 - cy, cx) for cx, cy in self.cells]
+        for kick in (0, -1, 1, -2, 2):
+            if self.free(turned, self.x + kick, self.y):
+                self.cells, self.x = turned, self.x + kick
+                return
+
+    def fall(self):
+        if self.move(0, 1):
+            return
+        for cx, cy in self.cells:
+            self.board[self.y + cy][self.x + cx] = self.color
+        rest = [row for row in self.board if not all(row)]
+        full = self.H - len(rest)
+        self.score += (0, 100, 300, 500, 800)[full] * self.level
+        self.lines += full
+        self.board = [[0] * self.W for _ in range(full)] + rest
+        self.spawn()
+
+    def act(self, action):
+        if action == "left":
+            self.move(-1, 0)
+        elif action == "right":
+            self.move(1, 0)
+        elif action == "up":
+            self.rotate()
+        elif action == "down" and self.move(0, 1):
+            self.score += 1
+        elif action == "drop":
+            while self.move(0, 1):
+                self.score += 2
+            self.fall()
+
+    def draw(self, scr, paused):
+        if not fits_screen(scr, self.H + 2, self.W * 2 + 22):
+            return
+        frame(scr, 0, 0, self.H, self.W * 2)
+        for y, row in enumerate(self.board):
+            for x, color in enumerate(row):
+                put(scr, y + 1, x * 2 + 1, "██" if color else " .",
+                    curses.color_pair(color) if color else curses.A_DIM)
+        for cx, cy in self.cells:
+            put(scr, self.y + cy + 1, (self.x + cx) * 2 + 1, "██", curses.color_pair(self.color))
+        side = self.W * 2 + 4
+        for i, text in enumerate(("TETRIS", "", "Score: %d" % self.score, "Lines: %d" % self.lines,
+                                  "Level: %d" % self.level, "", "Next:")):
+            put(scr, i + 1, side, text)
+        for cx, cy in self.next[0]:
+            put(scr, 9 + cy, side + cx * 2, "██", curses.color_pair(self.next[2]))
+        for i, text in enumerate(("←→ move   ↑ turn", "↓ down  space drop", "p pause   q quit")):
+            put(scr, 14 + i, side, text, curses.A_DIM)
+        if self.over or paused:
+            put(scr, 10, 3, " GAME OVER: r / q " if self.over else "      PAUSE       ", curses.A_REVERSE)
+
+
+class Snake:
+    W, H = 30, 20
+    DIRS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
+
+    def __init__(self):
+        mid = (self.W // 2, self.H // 2)
+        self.body = [(mid[0] - i, mid[1]) for i in range(3)]
+        self.dir, self.turns = (1, 0), []
+        self.score = 0
+        self.over = False
+        self.place_food()
+
+    def delay(self):
+        return max(0.06, 0.16 - self.score * 0.003)
+
+    def place_food(self):
+        free = [(x, y) for x in range(self.W) for y in range(self.H) if (x, y) not in self.body]
+        self.food = random.choice(free) if free else None
+        self.over = not free
+
+    def act(self, action):
+        new = self.DIRS.get(action)
+        last = self.turns[-1] if self.turns else self.dir
+        if new and len(self.turns) < 2 and new != last and new != (-last[0], -last[1]):
+            self.turns.append(new)       # two quick turns are both kept
+
+    def fall(self):
+        if self.turns:
+            self.dir = self.turns.pop(0)
+        head = (self.body[0][0] + self.dir[0], self.body[0][1] + self.dir[1])
+        eats = head == self.food
+        tail = self.body if eats else self.body[:-1]
+        if not (0 <= head[0] < self.W and 0 <= head[1] < self.H) or head in tail:
+            self.over = True
+            return
+        self.body = [head] + tail
+        if eats:
+            self.score += 1
+            self.place_food()
+
+    def draw(self, scr, paused):
+        if not fits_screen(scr, self.H + 4, self.W * 2 + 2):
+            return
+        put(scr, 0, 1, "SNAKE   Score: %d" % self.score)
+        frame(scr, 1, 0, self.H, self.W * 2)
+        if self.food:
+            put(scr, self.food[1] + 2, self.food[0] * 2 + 1, "●", curses.color_pair(1))
+        for i, (x, y) in enumerate(self.body):
+            put(scr, y + 2, x * 2 + 1, "██" if i == 0 else "▓▓", curses.color_pair(2))
+        put(scr, self.H + 3, 1, "arrows / WASD   p pause   q quit", curses.A_DIM)
+        if self.over or paused:
+            put(scr, self.H // 2 + 2, self.W - 9, " GAME OVER: r / q " if self.over else "      PAUSE       ",
+                curses.A_REVERSE)
+
+
+def play(scr, game_class):
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    curses.use_default_colors()
+    for i in range(1, 8):
+        curses.init_pair(i, i if i < 7 or curses.COLORS < 16 else 11, -1)
+    scr.timeout(20)
+    game, paused, tick = game_class(), False, time.monotonic()
+    while True:
+        action = read_action(scr)
+        if action == "quit":
+            return game.score
+        if action == "restart" and game.over:
+            game, tick = game_class(), time.monotonic()
+        elif action == "pause" and not game.over:
+            paused = not paused
+        elif action and not paused and not game.over:
+            game.act(action)
+        now = time.monotonic()
+        if paused or game.over:
+            tick = now
+        elif now - tick >= game.delay():
+            game.fall()
+            tick = now
+        scr.erase()
+        game.draw(scr, paused)
+        scr.refresh()
+
+
+def run_game(name):
+    global curses, random, time
+    import curses
+    import locale
+    import random
+    import time
+    locale.setlocale(locale.LC_ALL, "")
+    os.environ.setdefault("ESCDELAY", "25")
+    try:
+        score = curses.wrapper(play, Tetris if name == "tetris" else Snake)
+    except KeyboardInterrupt:
+        return
+    print("Score: %d" % score)
+
+
+def game_name(argv):
+    name = os.path.basename(argv[0])
+    if name not in ("tetris", "snake"):
+        name = argv[1][2:] if argv[1:] and argv[1] in ("--tetris", "--snake") else None
+    return name
+
+
+if __name__ == "__main__" and game_name(sys.argv):
+    run_game(game_name(sys.argv))
+    sys.exit()
 
 import gi
 
@@ -24,6 +276,8 @@ FONT = "Monospace 11"
 DEFAULT_BG = "#012456"
 MAX_TRANSPARENCY = 80
 FG = "#ffffff"
+CAP_W, CAP_H, CAP_GAP = 42, 34, 10      # caption buttons, same as Orizon Settings
+CAP_FG = "#e6edf3"
 PALETTE = [
     "#0c0c0c", "#e74856", "#16c60c", "#ffd700",
     "#6a9eff", "#b4009e", "#61d6d6", "#e5e5e5",
@@ -231,6 +485,82 @@ unset _ot_nf
 '''
 
 
+def rounded_rect(cr, x, y, w, h, r):
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def draw_glyph(cr, name):
+    """Icons on a 16x16 field; caption shapes are copied from Orizon Settings (titlebar.py)."""
+    def line(x1, y1, x2, y2):
+        cr.move_to(x1, y1)
+        cr.line_to(x2, y2)
+
+    if name == "minimize":
+        line(3, 8.5, 13, 8.5)
+    elif name == "maximize":
+        rounded_rect(cr, 3.5, 3.5, 9, 9, 1.6)
+    elif name == "restore":
+        rounded_rect(cr, 3.5, 6.5, 6, 6, 1.4)
+        cr.new_sub_path()
+        cr.move_to(6.5, 3.5)
+        cr.line_to(10.9, 3.5)
+        cr.arc(10.9, 5.1, 1.6, -math.pi / 2, 0)
+        cr.line_to(12.5, 9.5)
+    elif name == "close":
+        line(3.6, 3.6, 12.4, 12.4)
+        line(12.4, 3.6, 3.6, 12.4)
+    elif name == "search":
+        cr.new_sub_path()
+        cr.arc(6.75, 6.75, 4.75, 0, 2 * math.pi)
+        line(10.3, 10.3, 14.25, 14.25)
+    elif name == "newtab":          # a window with a plus, like GNOME "new tab"
+        rounded_rect(cr, 1.5, 2.5, 13, 11, 2.6)
+        line(8, 5.25, 8, 10.75)
+        line(5.25, 8, 10.75, 8)
+    elif name == "menu":
+        for x in (3.5, 8, 12.5):
+            cr.new_sub_path()
+            cr.arc(x, 8, 0.6, 0, 2 * math.pi)
+    elif name in ("up", "down"):    # arrows with a stem
+        tip, tail = (3, 13) if name == "up" else (13, 3)
+        wing = tip + (4.5 if name == "up" else -4.5)
+        line(8, tail, 8, tip)
+        cr.move_to(3.5, wing)
+        cr.line_to(8, tip)
+        cr.line_to(12.5, wing)
+
+
+class Glyph(Gtk.DrawingArea):
+    def __init__(self, name, width=1.0, size=16):
+        super().__init__()
+        self.name, self.width, self.size = name, width, size
+        self.set_size_request(size, size)
+        self.set_halign(Gtk.Align.CENTER)
+        self.set_valign(Gtk.Align.CENTER)
+        self.connect("draw", self.on_draw)
+
+    def set_name_(self, name):
+        self.name = name
+        self.queue_draw()
+
+    def on_draw(self, _w, cr):
+        c = Gdk.RGBA()
+        c.parse(CAP_FG)
+        cr.set_source_rgba(c.red, c.green, c.blue, 1)
+        cr.scale(self.size / 16.0, self.size / 16.0)
+        cr.set_line_width(self.width)
+        cr.set_line_cap(1)      # cairo.LineCap.ROUND
+        cr.set_line_join(1)     # cairo.LineJoin.ROUND
+        draw_glyph(cr, self.name)
+        cr.stroke()
+        return False
+
+
 def css_rgba(hex_color, alpha):
     c = Gdk.RGBA()
     c.parse(hex_color)
@@ -249,40 +579,64 @@ def build_css(bg, alpha=1.0, see_through=False):
 window {{ background-color: {win_bg}; color: {FG}; }}
 headerbar.ot-bar {{
     background-image: none; background-color: {bar_c}; color: {FG};
-    border: none; box-shadow: none; min-height: 40px; padding: 0 4px;
+    border: none; box-shadow: none; min-height: {CAP_H}px; padding: 0 0 0 4px;
+    border-radius: 10px 10px 0 0;
 }}
-button.ot-win {{
-    background-image: none; background-color: transparent; color: {FG};
-    border: none; border-image: none; box-shadow: none; text-shadow: none;
-    min-width: 28px; min-height: 28px; padding: 0; margin: 6px 2px;
-    border-radius: 14px;
+decoration {{ border-radius: 10px 10px 0 0; }}
+.maximized headerbar.ot-bar, .tiled headerbar.ot-bar, .maximized decoration, .tiled decoration {{ border-radius: 0; }}
+headerbar.ot-bar button.ot-win {{
+    background-image: none; background-color: transparent;
+    border: none; border-image: none; box-shadow: none; outline: none;
+    min-width: {CAP_W}px; min-height: {CAP_H}px; padding: 0; margin: 0;
+    border-radius: 0;
 }}
-button.ot-win label {{ color: {FG}; font-size: 14px; }}
-button.ot-win:hover, button.ot-win:active {{
-    background-image: none; background-color: rgba(255, 255, 255, 0.18);
-    border: none; box-shadow: none;
-}}
-button.ot-win.ot-wclose:hover, button.ot-win.ot-wclose:active {{
-    background-image: none; background-color: rgba(231, 72, 86, 0.85);
-}}
-button.ot-win:backdrop, button.ot-win:backdrop label,
-button.ot-win:hover label, button.ot-win:active label,
+headerbar.ot-bar button.ot-win:hover {{ background-color: rgba(230, 237, 243, 0.07); }}
+headerbar.ot-bar button.ot-win:active {{ background-color: rgba(230, 237, 243, 0.12); }}
+headerbar.ot-bar button.ot-win.ot-wclose:hover {{ background-color: #c42b1c; border-top-right-radius: 9px; }}
+headerbar.ot-bar button.ot-win.ot-wclose:active {{ background-color: #a52418; border-top-right-radius: 9px; }}
+.maximized headerbar.ot-bar button.ot-wclose, .tiled headerbar.ot-bar button.ot-wclose {{ border-radius: 0; }}
 button.ot-btn:backdrop, button.ot-btn:backdrop label,
 button.ot-btn label {{ color: {FG}; opacity: 1; }}
+box.ot-search {{
+    background-color: {menu_bg}; border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px; padding: 6px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}}
+box.ot-field {{
+    background-color: rgba(0, 0, 0, 0.24); border-radius: 17px; padding: 0 6px 0 11px;
+    min-height: 34px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}}
+box.ot-field.ot-focus {{ box-shadow: inset 0 0 0 2px #60cdff; }}
+box.ot-field.ot-empty {{ box-shadow: inset 0 0 0 2px #ff6b78; }}
+box.ot-field entry {{
+    background: none; border: none; box-shadow: none; outline: none;
+    color: {FG}; caret-color: {FG}; min-height: 30px; padding: 0 4px;
+}}
+box.ot-field entry image {{ color: rgba(255, 255, 255, 0.70); }}
+box.ot-arrows {{ background-color: rgba(255, 255, 255, 0.09); border-radius: 17px; }}
+box.ot-search button.ot-sbtn, box.ot-search button.ot-sclose {{
+    background-image: none; background-color: transparent;
+    border: none; box-shadow: none; padding: 0; min-height: 34px; min-width: 38px; border-radius: 17px;
+}}
+box.ot-search button.ot-sclose {{
+    background-color: rgba(255, 255, 255, 0.09); min-width: 28px; min-height: 28px; border-radius: 14px;
+}}
+box.ot-search button.ot-sbtn:hover, box.ot-search button.ot-sclose:hover {{ background-color: rgba(255, 255, 255, 0.18); }}
+box.ot-search button.ot-sbtn:active, box.ot-search button.ot-sclose:active {{ background-color: rgba(255, 255, 255, 0.26); }}
+popover entry.search {{ border-radius: 17px; min-height: 34px; padding-left: 10px; padding-right: 8px; }}
 popover, popover.background {{ border-radius: 14px; }}
 popover.background button {{ border-radius: 10px; }}
 popover.background button.ot-swatch {{ border-radius: 16px; }}
 .ot-tab {{
     background-color: transparent; color: {FG};
-    border-radius: 8px 8px 0 0; margin-top: 6px; padding: 0 2px 0 8px;
+    border-radius: 8px 8px 0 0; margin-top: 4px; padding: 0 2px 0 8px;
 }}
 .ot-tab:hover {{ background-color: {hover_c}; }}
 .ot-tab.active {{ background-color: {active_c}; }}
 button.ot-btn {{
     background-image: none; background-color: transparent; color: {FG};
     border: none; box-shadow: none; text-shadow: none;
-    min-width: 22px; min-height: 22px; padding: 0 6px; margin: 8px 2px;
-    border-radius: 6px;
+    min-width: 34px; min-height: 28px; padding: 0; margin: 3px 2px;
+    border-radius: 8px;
 }}
 button.ot-btn:hover {{ background-image: none; background-color: rgba(255, 255, 255, 0.18); }}
 button.ot-close {{ padding: 0 4px; margin: 4px 2px; min-width: 18px; min-height: 18px; border-radius: 9px; }}
@@ -484,32 +838,13 @@ class OtWindow(Gtk.Window):
 
         self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(self.root_box)
-        self.search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.search_bar.set_margin_start(8)
-        self.search_bar.set_margin_end(8)
-        self.search_bar.set_margin_top(6)
-        self.search_bar.set_margin_bottom(6)
-        self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text(self.tr("search_placeholder"))
-        self.search_entry.set_hexpand(True)
-        self.search_entry.connect("search-changed", self.on_search_changed)
-        self.search_entry.connect("activate", lambda _e: self.search_next())
-        self.search_prev_btn = Gtk.Button(label="↑")
-        self.search_next_btn = Gtk.Button(label="↓")
-        self.search_close_btn = Gtk.Button(label="✕")
-        self.search_prev_btn.set_tooltip_text(self.tr("search_previous"))
-        self.search_next_btn.set_tooltip_text(self.tr("search_next"))
-        self.search_close_btn.set_tooltip_text(self.tr("search_close") + " (Esc)")
-        self.search_prev_btn.connect("clicked", lambda _b: self.search_previous())
-        self.search_next_btn.connect("clicked", lambda _b: self.search_next())
-        self.search_close_btn.connect("clicked", lambda _b: self.hide_search())
-        for child in (self.search_entry, self.search_prev_btn, self.search_next_btn, self.search_close_btn):
-            self.search_bar.pack_start(child, child is self.search_entry, child is self.search_entry, 0)
-        self.search_bar.hide()
-
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        self.root_box.pack_start(self.stack, True, True, 0)
+        overlay = Gtk.Overlay()
+        overlay.add(self.stack)
+        self.build_search()
+        overlay.add_overlay(self.search_bar)
+        self.root_box.pack_start(overlay, True, True, 0)
 
         self.build_titlebar()
         self.build_settings_popover()
@@ -522,7 +857,6 @@ class OtWindow(Gtk.Window):
                                                                                                   
         self.new_tab(self.start_dir)
         self.show_all()
-        self.search_bar.hide()
         GLib.timeout_add(500, self.refresh_titles)
 
     def on_window_destroy(self, _window):
@@ -598,6 +932,83 @@ class OtWindow(Gtk.Window):
     def close_tab_tip(self):
         return "%s (Ctrl+Shift+W, %s)" % (self.tr("close_tab"), self.tr("middle_click"))
 
+    def build_search(self):
+        """Floating search panel in the top right corner of the terminal."""
+        self.search_bar = Gtk.Revealer()
+        self.search_bar.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.search_bar.set_transition_duration(160)
+        self.search_bar.set_halign(Gtk.Align.END)
+        self.search_bar.set_valign(Gtk.Align.START)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        card.get_style_context().add_class("ot-search")
+        card.set_margin_top(8)
+        card.set_margin_start(12)
+        card.set_margin_end(14)
+        card.set_margin_bottom(14)     # room for the shadow
+
+        self.search_field = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.search_field.get_style_context().add_class("ot-field")
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, None)
+        self.search_entry.set_placeholder_text(self.tr("search_placeholder"))
+        self.search_entry.set_width_chars(24)
+        self.search_entry.connect("search-changed", self.on_search_changed)
+        self.search_entry.connect("activate", lambda _e: self.search_next())
+        self.search_entry.connect("key-press-event", self.on_search_key)
+        self.search_entry.connect("focus-in-event", self.on_search_focus, True)
+        self.search_entry.connect("focus-out-event", self.on_search_focus, False)
+        self.search_field.pack_start(Glyph("search", 1.4), False, False, 0)
+        self.search_field.pack_start(self.search_entry, True, True, 0)
+        card.pack_start(self.search_field, True, True, 0)
+
+        arrows = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        arrows.get_style_context().add_class("ot-arrows")
+        arrows.set_valign(Gtk.Align.CENTER)
+        arrows.set_margin_start(6)
+
+        def button(parent, glyph, tip, action, css="ot-sbtn", size=16):
+            btn = Gtk.Button()
+            btn.add(Glyph(glyph, 1.5, size))
+            btn.set_focus_on_click(False)
+            btn.set_valign(Gtk.Align.CENTER)
+            btn.set_tooltip_text(tip)
+            btn.get_style_context().add_class(css)
+            btn.connect("clicked", lambda _b: action())
+            parent.pack_start(btn, False, False, 0)
+            return btn
+
+        self.search_prev_btn = button(arrows, "up", self.tr("search_previous"), self.search_previous)
+        self.search_next_btn = button(arrows, "down", self.tr("search_next"), self.search_next)
+        card.pack_start(arrows, False, False, 0)
+        self.search_close_btn = button(card, "close", self.tr("search_close") + " (Esc)", self.hide_search,
+                                       "ot-sclose", 12)
+        self.search_close_btn.set_margin_start(6)
+
+        card.show_all()
+        self.search_bar.add(card)
+        self.search_bar.set_no_show_all(True)
+
+    def on_search_focus(self, _w, _event, focused):
+        ctx = self.search_field.get_style_context()
+        (ctx.add_class if focused else ctx.remove_class)("ot-focus")
+        return False
+
+    def on_search_key(self, _w, ev):
+        shift = ev.state & Gdk.ModifierType.SHIFT_MASK
+        if shift and ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.search_previous()
+            return True
+        return False
+
+    def set_search_empty(self, empty):
+        ctx = self.search_field.get_style_context()
+        (ctx.add_class if empty else ctx.remove_class)("ot-empty")
+
+    def set_glyph(self, btn, glyph):
+        btn.remove(btn.get_child())
+        btn.add(glyph)
+
     def header_button(self, text, tooltip):
         btn = Gtk.Button(label=text)
         btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -606,8 +1017,11 @@ class OtWindow(Gtk.Window):
         btn.get_style_context().add_class("ot-btn")
         return btn
 
-    def win_button(self, text, tooltip, extra_class=None):
-        btn = Gtk.Button(label=text)
+    def win_button(self, glyph, tooltip, extra_class=None):
+        btn = Gtk.Button()
+        btn.glyph = Glyph(glyph)
+        btn.add(btn.glyph)
+        btn.set_valign(Gtk.Align.START)
         btn.set_relief(Gtk.ReliefStyle.NONE)
         btn.set_focus_on_click(False)
         btn.set_tooltip_text(tooltip)
@@ -640,7 +1054,7 @@ class OtWindow(Gtk.Window):
         return False
 
     def update_max_btn(self):
-        self.max_btn.set_label("\u2750" if self.is_maximized else "\u25a1")
+        self.max_btn.glyph.set_name_("restore" if self.is_maximized else "maximize")
         self.max_btn.set_tooltip_text(self.tr("restore") if self.is_maximized else self.tr("maximize"))
 
     def build_titlebar(self):
@@ -648,37 +1062,41 @@ class OtWindow(Gtk.Window):
         bar.get_style_context().add_class("ot-bar")
         bar.set_show_close_button(False)
         bar.set_custom_title(Gtk.Box())
+        bar.set_property("spacing", 0)      # HeaderBar has no set_spacing()
 
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.tabs_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.add_btn = self.header_button("+", "")
+        self.add_btn = self.header_button("", "")
+        self.set_glyph(self.add_btn, Glyph("newtab", 1.2, 18))
         self.reg(lambda: self.add_btn.set_tooltip_text(self.tr("new_tab") + " (Ctrl+Shift+T)"))
         self.add_btn.connect("clicked", lambda _b: self.new_tab())
         left.pack_start(self.tabs_box, False, False, 0)
         left.pack_start(self.add_btn, False, False, 0)
-        self.search_btn = self.header_button("⌕", "")
+        self.search_btn = self.header_button("", "")
+        self.set_glyph(self.search_btn, Glyph("search", 1.3, 18))
         self.reg(lambda: self.search_btn.set_tooltip_text(self.tr("search_placeholder") + " (Ctrl+Shift+F)"))
         self.search_btn.connect("clicked", lambda _b: self.show_search())
         left.pack_start(self.search_btn, False, False, 0)
-        left.pack_start(self.search_bar, False, False, 0)
         bar.pack_start(left)
 
-        self.close_win_btn = self.win_button("\u2715", "", "ot-wclose")
+        self.close_win_btn = self.win_button("close", "", "ot-wclose")
         self.reg(lambda: self.close_win_btn.set_tooltip_text(self.tr("close")))
         self.close_win_btn.connect("clicked", lambda _b: self.close())
-        self.max_btn = self.win_button("\u25a1", "")
+        self.max_btn = self.win_button("maximize", "")
         self.max_btn.connect("clicked", lambda _b: self.toggle_maximize())
-        self.min_btn = self.win_button("\u2014", "")
+        self.min_btn = self.win_button("minimize", "")
         self.reg(lambda: self.min_btn.set_tooltip_text(self.tr("minimize")))
         self.min_btn.connect("clicked", lambda _b: self.iconify())
-        bar.pack_end(self.close_win_btn)
-        bar.pack_end(self.max_btn)
-        bar.pack_end(self.min_btn)
-
-        self.menu_btn = self.header_button("\u22ee", "")
+        self.menu_btn = self.win_button("menu", "")
         self.reg(lambda: self.menu_btn.set_tooltip_text(self.tr("settings") + " (Ctrl+,)"))
         self.menu_btn.connect("clicked", lambda _b: self.show_settings())
-        bar.pack_end(self.menu_btn)
+
+        caps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=CAP_GAP)
+        for btn in (self.min_btn, self.max_btn, self.close_win_btn):
+            caps.pack_start(btn, False, False, 0)
+        caps.pack_start(self.menu_btn, False, False, 0)
+        caps.reorder_child(self.menu_btn, 0)
+        bar.pack_end(caps)
 
         self.set_titlebar(bar)
         self.titlebar = bar
@@ -1019,11 +1437,13 @@ class OtWindow(Gtk.Window):
     def show_search(self):
         if not self.current:
             return
-        self.search_bar.show_all()
+        self.search_bar.show()
+        self.search_bar.set_reveal_child(True)
         self.search_entry.grab_focus()
         self.search_entry.select_region(0, -1)
 
     def hide_search(self):
+        self.search_bar.set_reveal_child(False)
         self.search_bar.hide()
         if self.current:
             self.current.grab_focus()
@@ -1032,6 +1452,7 @@ class OtWindow(Gtk.Window):
         term = self.current
         query = entry.get_text()
         if not term or not query:
+            self.set_search_empty(False)
             if term:
                 term.search_set_regex(None, 0)
             return
@@ -1039,7 +1460,7 @@ class OtWindow(Gtk.Window):
             regex = Vte.Regex.new_for_search(re.escape(query), -1, 0)
             term.search_set_regex(regex, 0)
             term.search_set_wrap_around(True)
-            term.search_find_next()
+            self.set_search_empty(not term.search_find_next())
         except Exception as exc:
             print("Terminal search error:", exc, file=sys.stderr)
 
@@ -1344,7 +1765,7 @@ def main():
               "right click: copy / paste / cut / select all menu,\n"
               "Ctrl+Shift+C/V copy/paste, Ctrl+Shift+F search, Ctrl +/-/0 change font size,\n"
               "F11 fullscreen on/off\n"
-              "tetris / snake: games (vitetris / nsnake)")
+              "tetris / snake: built-in games (q to quit)")
         return
     GLib.set_prgname(APP_ID)
     GLib.set_application_name(APP_NAME)

@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo: sudo ./install.sh"; exit 1; }
 
 apt-get update
-apt-get install -y python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 neofetch vitetris nsnake fonts-noto-color-emoji
+apt-get install -y python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91 neofetch fonts-noto-color-emoji
 
 install -Dm755 ot        /usr/local/bin/ot
 install -Dm644 ot.desktop /usr/share/applications/ot.desktop
@@ -15,18 +15,12 @@ rm -f /usr/share/kio/servicemenus/ot-here.desktop
 install -Dm755 update.sh /usr/local/share/ot/update.sh
 install -Dm755 ot-update /usr/local/bin/ot-update
 
-link_game() {
-  local name="$1" c; shift
-  for c in "$@"; do
-    if [ -x "$c" ] && [ "$c" != "/usr/local/bin/$name" ]; then
-      ln -sf "$c" "/usr/local/bin/$name"
-      return 0
-    fi
-  done
-  echo "Warning: could not find the binary for '$name'"
-}
-link_game tetris /usr/games/tetris /usr/games/vitetris /usr/bin/tetris /usr/bin/vitetris /usr/local/games/tetris
-link_game snake  /usr/games/nsnake /usr/bin/nsnake /usr/local/games/nsnake
+# games are built into ot; drop the old external packages and their menu entries
+for p in vitetris nsnake; do
+  dpkg -s "$p" >/dev/null 2>&1 && apt-get remove -y "$p" || true
+done
+ln -sfn /usr/local/bin/ot /usr/local/bin/tetris
+ln -sfn /usr/local/bin/ot /usr/local/bin/snake
 
 update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/local/bin/ot 100 2>/dev/null || true
 update-alternatives --set x-terminal-emulator /usr/local/bin/ot 2>/dev/null || true

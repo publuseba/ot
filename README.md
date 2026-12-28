@@ -2,7 +2,7 @@
 
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
 
-![ot](https://i.imgur.com/adIS0FY.png)
+![ot](https://i.imgur.com/Vl3moCz.png)
 
 ## Features
 
@@ -17,7 +17,7 @@ cd ot
 sudo bash code/install.sh
 ```
 
-The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`, `vitetris`, `nsnake`, `fonts-noto-color-emoji` for language flags),
+The script installs the dependencies (`python3-gi`, `gir1.2-vte-2.91`, `neofetch`, `fonts-noto-color-emoji` for language flags),
 copies `ot` to `/usr/local/bin`, and puts the launcher and icon into the system directories.
 After installation, run it with the `ot` command or from the application menu (it appears there as `terminal`).
 ot becomes the default terminal (KDE/Dolphin and `x-terminal-emulator`); uninstalling switches the default back to konsole.
@@ -37,8 +37,8 @@ ot-update --force   # reinstall even if the version is the same
 ```bash
 ot                  # with neofetch
 ot --no-neofetch    # without neofetch
-tetris              # Tetris (vitetris)
-snake               # Snake (nsnake)
+tetris              # Tetris (built in)
+snake               # Snake (built in)
 ```
 
 ## Keyboard shortcuts
@@ -59,7 +59,7 @@ snake               # Snake (nsnake)
 
 ```bash
 sudo bash uninstall.sh            # remove ot
-sudo bash uninstall.sh -Purge     # + remove neofetch, vitetris, nsnake, python3-gi, gir1.2-vte-2.91
+sudo bash uninstall.sh -Purge     # + remove neofetch, python3-gi, gir1.2-vte-2.91
 bash uninstall.sh -WhatIf         # show what would be removed, without touching anything
 ```
 

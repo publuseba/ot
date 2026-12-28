@@ -8,7 +8,7 @@ for a in "$@"; do
     -NoColor|--no-color) ;;
     -h|-\?|--help|-Help)
       printf '%s\n' "sudo bash uninstall.sh              delete ot" \
-        "sudo bash uninstall.sh -Purge       + delete neofetch, vitetris, nsnake, python3-gi, gir1.2-vte-2.91" \
+        "sudo bash uninstall.sh -Purge       + delete neofetch, python3-gi, gir1.2-vte-2.91" \
         "bash uninstall.sh -WhatIf           show, what the script does, but deletes nothing"
       exit 0 ;;
   esac
@@ -96,11 +96,11 @@ if [ "$WHATIF" = 0 ]; then
 fi
 
 if [ "$PURGE" = 1 ]; then
-  ps "Uninstall-Package" "-Name neofetch, vitetris, nsnake, python3-gi, gir1.2-vte-2.91"
+  ps "Uninstall-Package" "-Name neofetch, python3-gi, gir1.2-vte-2.91"
   if [ "$WHATIF" = 1 ]; then
-    say "What if: apt-get remove neofetch vitetris nsnake python3-gi gir1.2-vte-2.91"
+    say "What if: apt-get remove neofetch python3-gi gir1.2-vte-2.91"
   else
-    apt-get remove -y neofetch vitetris nsnake python3-gi gir1.2-vte-2.91 && ok "True" || err "False"
+    apt-get remove -y neofetch python3-gi gir1.2-vte-2.91 && ok "True" || err "False"
   fi
 fi
 
