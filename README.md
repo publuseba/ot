@@ -2,7 +2,7 @@
 
 A minimalist terminal for Debian 12 and Orizon OS, built on GTK3 + VTE.
 
-![ot](https://i.imgur.com/Vl3moCz.png)
+![ot](https://i.imgur.com/adIS0FY.png)
 
 ## Features
 
