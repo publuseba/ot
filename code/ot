@@ -17,9 +17,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
 APP_NAME = "Terminal"
 APP_ID = "ot"
-VERSION = "1.5"
-SITE = "https://freesof.ru/ot"
-SITE_LABEL = "freesof.ru/ot"
+VERSION = "1.5.1"
+SITE = "https://freesof.org/ot"
+SITE_LABEL = "freesof.org/ot"
 FONT = "Monospace 11"
 DEFAULT_BG = "#012456"
 MAX_TRANSPARENCY = 80
